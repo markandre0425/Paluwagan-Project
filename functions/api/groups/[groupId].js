@@ -133,7 +133,11 @@ export async function onRequestPut({ params, request, env }) {
   }
 
   const organizerToken = request.headers.get('X-Organizer-Token') || '';
-  const existing = await env.DB.prepare('SELECT organizer_token FROM groups WHERE id = ?').bind(groupId).first();
+  const existing = await env.DB.prepare(
+    'SELECT organizer_token, updated_at, rules_json FROM groups WHERE id = ?'
+  )
+    .bind(groupId)
+    .first();
 
   if (!existing) {
     return jsonResponse({ error: 'Group not found.' }, 404);
@@ -147,6 +151,52 @@ export async function onRequestPut({ params, request, env }) {
     return jsonResponse({ error: parsed.error }, parsed.status);
   }
   const body = parsed.data;
+
+  // Optimistic concurrency guard: prevent stale organizer tabs from overwriting member submissions
+  const expectedUpdatedAt =
+    typeof body.expectedUpdatedAt === 'string' && body.expectedUpdatedAt.trim()
+      ? body.expectedUpdatedAt.trim()
+      : '';
+  if (expectedUpdatedAt && existing.updated_at !== expectedUpdatedAt) {
+    return jsonResponse(
+      {
+        error: 'Group was updated by a member or another device.',
+        updatedAt: existing.updated_at,
+      },
+      409
+    );
+  }
+
+  let existingRules = {};
+  try {
+    existingRules = JSON.parse(existing.rules_json || '{}');
+  } catch {
+    existingRules = {};
+  }
+  const nextRules = body.rules && typeof body.rules === 'object' ? { ...body.rules } : {};
+  if (nextRules.paymentQrUrl === '__KEEP__') {
+    if (existingRules.paymentQrUrl) nextRules.paymentQrUrl = existingRules.paymentQrUrl;
+    else delete nextRules.paymentQrUrl;
+  } else {
+    const sanitizedQr = sanitizeProofPreview(nextRules.paymentQrUrl, groupId);
+    if (sanitizedQr) nextRules.paymentQrUrl = sanitizedQr;
+    else delete nextRules.paymentQrUrl;
+  }
+
+  const payments = body.payments && typeof body.payments === 'object' ? body.payments : {};
+  const paymentEntries = Object.entries(payments).slice(0, MAX_MEMBERS * MAX_MEMBERS);
+  const needsExistingReceipts = paymentEntries.some(([, payment]) => payment?.proofPreview === '__KEEP__');
+  const existingReceipts = new Map();
+  if (needsExistingReceipts) {
+    const receiptRows = await env.DB.prepare(
+      'SELECT payment_key, receipt_url FROM payments WHERE group_id = ?'
+    )
+      .bind(groupId)
+      .all();
+    for (const row of receiptRows.results || []) {
+      if (row.receipt_url) existingReceipts.set(row.payment_key, row.receipt_url);
+    }
+  }
 
   const members = Array.isArray(body.members) ? body.members.slice(0, MAX_MEMBERS) : [];
   const contribution = Math.min(10_000_000, Math.max(0, Number(body.contribution || 0) || 0));
@@ -168,7 +218,7 @@ export async function onRequestPut({ params, request, env }) {
       clampString(body.organizerName, 80),
       clampString(body.gcashNumber, 40),
       clampString(body.mayaNumber, 40),
-      JSON.stringify(body.rules || {}),
+      JSON.stringify(nextRules),
       JSON.stringify(body.draw || {}),
       JSON.stringify(body.liveRoom || {}),
       now,
@@ -200,10 +250,14 @@ export async function onRequestPut({ params, request, env }) {
     );
   });
 
-  const payments = body.payments && typeof body.payments === 'object' ? body.payments : {};
-  for (const [key, p] of Object.entries(payments).slice(0, MAX_MEMBERS * MAX_MEMBERS)) {
+  for (const [key, p] of paymentEntries) {
     const [roundStr, ...memberParts] = key.split('_');
+    const clampedKey = clampString(key, 80);
     const status = ALLOWED_STATUSES.has(p.status) ? p.status : 'Unpaid';
+    const receiptUrl =
+      p.proofPreview === '__KEEP__'
+        ? existingReceipts.get(clampedKey) ?? null
+        : sanitizeProofPreview(p.proofPreview, groupId);
     statements.push(
       env.DB.prepare(
         `INSERT INTO payments (
@@ -212,7 +266,7 @@ export async function onRequestPut({ params, request, env }) {
         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       ).bind(
         groupId,
-        clampString(key, 80),
+        clampedKey,
         Math.min(MAX_MEMBERS, Math.max(1, Number(roundStr || 1) || 1)),
         clampString(memberParts.join('_'), 64),
         status,
@@ -223,7 +277,7 @@ export async function onRequestPut({ params, request, env }) {
         Math.min(10_000_000, Math.max(0, Number(p.lateFee || 0) || 0)),
         p.waived ? 1 : 0,
         clampString(p.waiveReason, 200),
-        sanitizeProofPreview(p.proofPreview, groupId)
+        receiptUrl
       )
     );
   }

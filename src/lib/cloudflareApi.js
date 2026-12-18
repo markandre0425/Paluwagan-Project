@@ -22,7 +22,10 @@ async function fetchWithTimeout(url, options = {}, timeoutMs = DEFAULT_TIMEOUT_M
 
 async function parseError(res, fallback) {
   const data = await res.json().catch(() => ({}));
-  return new Error(data.error || `${fallback} (${res.status})`);
+  const err = new Error(data.error || `${fallback} (${res.status})`);
+  err.status = res.status;
+  err.data = data;
+  return err;
 }
 
 export function getCloudMeta() {
@@ -99,14 +102,15 @@ export async function fetchCloudGroup(groupId, organizerToken = '') {
   return res.json();
 }
 
-export async function syncCloudGroup(groupId, organizerToken, state) {
+export async function syncCloudGroup(groupId, organizerToken, state, expectedUpdatedAt = '') {
+  const payload = expectedUpdatedAt ? { ...state, expectedUpdatedAt } : state;
   const res = await fetchWithTimeout(`/api/groups/${encodeURIComponent(groupId)}`, {
     method: 'PUT',
     headers: {
       'Content-Type': 'application/json',
       'X-Organizer-Token': organizerToken,
     },
-    body: JSON.stringify(state),
+    body: JSON.stringify(payload),
   });
   if (!res.ok) throw await parseError(res, 'Sync failed');
   return res.json();
@@ -145,12 +149,16 @@ export async function unlockOrganizerWithPin(groupId, pin) {
   return res.json(); // { ok, groupId, organizerToken }
 }
 
-export async function uploadReceiptToR2(groupId, file) {
+export async function uploadReceiptToR2(groupId, file, auth = {}) {
+  const headers = { 'Content-Type': file.type || 'image/jpeg' };
+  if (auth.organizerToken) headers['X-Organizer-Token'] = auth.organizerToken;
+  if (auth.memberId) headers['X-Member-Id'] = auth.memberId;
+  if (auth.inviteToken) headers['X-Invite-Token'] = auth.inviteToken;
   const res = await fetchWithTimeout(
     `/api/groups/${encodeURIComponent(groupId)}/receipts`,
     {
       method: 'POST',
-      headers: { 'Content-Type': file.type || 'image/jpeg' },
+      headers,
       body: file,
     },
     UPLOAD_TIMEOUT_MS

@@ -1,8 +1,10 @@
 // POST & GET /api/groups/:groupId/receipts -> Upload & fetch receipt images in Cloudflare R2
 import {
   jsonResponse,
+  constantTimeEqual,
   isValidGroupId,
   checkSameOrigin,
+  clampString,
   getClientKey,
   checkRateLimit,
 } from '../../_security.js';
@@ -32,9 +34,33 @@ export async function onRequestPost({ params, request, env }) {
         { 'Retry-After': String(rl.retryAfterSec) }
       );
     }
-    const exists = await env.DB.prepare('SELECT 1 AS ok FROM groups WHERE id = ?').bind(groupId).first();
-    if (!exists) {
+
+    const group = await env.DB.prepare('SELECT organizer_token FROM groups WHERE id = ?')
+      .bind(groupId)
+      .first();
+    if (!group) {
       return jsonResponse({ error: 'Group not found.' }, 404);
+    }
+
+    const organizerToken = request.headers.get('X-Organizer-Token') || '';
+    const isOrganizer = Boolean(
+      organizerToken && constantTimeEqual(group.organizer_token, organizerToken)
+    );
+
+    if (!isOrganizer) {
+      const memberId = clampString(request.headers.get('X-Member-Id'), 64);
+      const inviteToken = request.headers.get('X-Invite-Token') || '';
+      if (!memberId || !inviteToken) {
+        return jsonResponse({ error: 'Organizer or valid member credentials required.' }, 401);
+      }
+      const member = await env.DB.prepare(
+        'SELECT invite_token FROM members WHERE group_id = ? AND id = ?'
+      )
+        .bind(groupId, memberId)
+        .first();
+      if (!member || !constantTimeEqual(member.invite_token, inviteToken)) {
+        return jsonResponse({ error: 'Invalid member invite credentials.' }, 403);
+      }
     }
   }
 
@@ -52,7 +78,7 @@ export async function onRequestPost({ params, request, env }) {
   }
 
   const ext = rawType === 'image/png' ? 'png' : rawType === 'image/webp' ? 'webp' : 'jpg';
-  const key = `${groupId}/${Date.now()}-${crypto.randomUUID().slice(0, 8)}.${ext}`;
+  const key = `${groupId}/${Date.now()}-${crypto.randomUUID()}.${ext}`;
 
   await env.RECEIPTS.put(key, bytes, {
     httpMetadata: { contentType: rawType },

@@ -356,57 +356,17 @@ function Modal({ open, onClose, title, children, maxWidth = 'max-w-lg' }) {
     );
 }
 
-// --- CRISP INLINE SVG QR CODE ---
-function PaymentQR({ label = 'GCash / Maya / InstaPay' }) {
+// --- ORGANIZER PAYMENT QR IMAGE ---
+function PaymentQR({ qrUrl, label = 'Scan with GCash or Maya' }) {
+    if (!qrUrl) return null;
     return (
-        <div className="flex flex-col items-center">
-            <div className="p-3 bg-white border-2 border-slate-900 rounded-2xl shadow-sm">
-                <svg width="136" height="136" viewBox="0 0 29 29" role="img" aria-label={label} className="block">
-                    <rect width="29" height="29" fill="#ffffff" />
-                    <path d="M1 1h7v7H1V1zm1 1v5h5V2H2zm1 1h3v3H3V3z" fill="#0f172a" />
-                    <path d="M21 1h7v7h-7V1zm1 1v5h5V2h-5zm1 1h3v3h-3V3z" fill="#0f172a" />
-                    <path d="M1 21h7v7H1v-7zm1 1v5h5v-5H2zm1 1h3v3H3v-3z" fill="#0f172a" />
-                    <rect x="9" y="2" width="2" height="1" fill="#0f172a" />
-                    <rect x="13" y="1" width="1" height="2" fill="#0f172a" />
-                    <rect x="15" y="2" width="2" height="2" fill="#0f172a" />
-                    <rect x="18" y="1" width="1" height="3" fill="#0f172a" />
-                    <rect x="10" y="5" width="3" height="2" fill="#0f172a" />
-                    <rect x="14" y="6" width="2" height="1" fill="#0f172a" />
-                    <rect x="17" y="5" width="3" height="2" fill="#0f172a" />
-                    <rect x="2" y="10" width="2" height="2" fill="#0f172a" />
-                    <rect x="5" y="9" width="2" height="3" fill="#0f172a" />
-                    <rect x="8" y="10" width="1" height="2" fill="#0f172a" />
-                    <rect x="10" y="9" width="2" height="2" fill="#0f172a" />
-                    <rect x="17" y="9" width="2" height="2" fill="#0f172a" />
-                    <rect x="21" y="10" width="3" height="1" fill="#0f172a" />
-                    <rect x="25" y="9" width="2" height="3" fill="#0f172a" />
-                    <rect x="1" y="14" width="3" height="1" fill="#0f172a" />
-                    <rect x="5" y="13" width="1" height="3" fill="#0f172a" />
-                    <rect x="8" y="14" width="2" height="2" fill="#0f172a" />
-                    <rect x="19" y="13" width="2" height="2" fill="#0f172a" />
-                    <rect x="22" y="14" width="2" height="1" fill="#0f172a" />
-                    <rect x="26" y="13" width="2" height="2" fill="#0f172a" />
-                    <rect x="2" y="17" width="2" height="2" fill="#0f172a" />
-                    <rect x="6" y="18" width="2" height="1" fill="#0f172a" />
-                    <rect x="10" y="18" width="2" height="2" fill="#0f172a" />
-                    <rect x="13" y="19" width="3" height="1" fill="#0f172a" />
-                    <rect x="17" y="18" width="2" height="2" fill="#0f172a" />
-                    <rect x="21" y="17" width="2" height="2" fill="#0f172a" />
-                    <rect x="24" y="18" width="3" height="2" fill="#0f172a" />
-                    <rect x="10" y="22" width="1" height="3" fill="#0f172a" />
-                    <rect x="12" y="21" width="3" height="2" fill="#0f172a" />
-                    <rect x="16" y="22" width="2" height="1" fill="#0f172a" />
-                    <rect x="19" y="21" width="2" height="3" fill="#0f172a" />
-                    <rect x="22" y="22" width="2" height="2" fill="#0f172a" />
-                    <rect x="25" y="21" width="2" height="2" fill="#0f172a" />
-                    <rect x="10" y="26" width="2" height="2" fill="#0f172a" />
-                    <rect x="13" y="25" width="2" height="2" fill="#0f172a" />
-                    <rect x="16" y="26" width="3" height="2" fill="#0f172a" />
-                    <rect x="21" y="26" width="2" height="1" fill="#0f172a" />
-                    <rect x="24" y="25" width="3" height="3" fill="#0f172a" />
-                    <rect x="11.5" y="11.5" width="6" height="6" rx="1.2" fill="#059669" />
-                    <path d="M13 14.5l1 1 2.2-2.2" stroke="#ffffff" strokeWidth="0.9" fill="none" strokeLinecap="round" strokeLinejoin="round" />
-                </svg>
+        <div className="flex flex-col items-center shrink-0">
+            <div className="p-2.5 bg-white border-2 border-slate-200 rounded-2xl shadow-sm">
+                <img
+                    src={qrUrl}
+                    alt={label}
+                    className="w-36 h-36 object-contain rounded-lg block"
+                />
             </div>
             <span className="mt-2 text-xs font-medium text-slate-500 flex items-center gap-1">
                 <QrCode className="w-3.5 h-3.5 text-emerald-600" />
@@ -414,6 +374,121 @@ function PaymentQR({ label = 'GCash / Maya / InstaPay' }) {
             </span>
         </div>
     );
+}
+
+// --- CLIENT-SIDE IMAGE COMPRESSION (RECEIPTS & QR) ---
+function compressImageToDataUrl(file, { maxDim = 640, quality = 0.68 } = {}) {
+    return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => {
+            const img = new Image();
+            img.onload = () => {
+                const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
+                const canvas = document.createElement('canvas');
+                canvas.width = Math.max(1, Math.round(img.width * scale));
+                canvas.height = Math.max(1, Math.round(img.height * scale));
+                const ctx = canvas.getContext('2d');
+                if (ctx) {
+                    ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+                    resolve(canvas.toDataURL('image/jpeg', quality));
+                } else {
+                    resolve(reader.result);
+                }
+            };
+            img.onerror = () => reject(new Error('Could not read image file.'));
+            img.src = reader.result;
+        };
+        reader.onerror = () => reject(new Error('Could not read image file.'));
+        reader.readAsDataURL(file);
+    });
+}
+
+// --- SYNC HELPERS (OPTIMISTIC CONCURRENCY + COMPACT __KEEP__ PAYLOADS) ---
+function buildCompactSyncPayload(currentState, syncedReceiptsMap, syncedQrUrl) {
+    const compactPayments = {};
+    for (const [paymentKey, entry] of Object.entries(currentState.payments || {})) {
+        const preview = entry?.proofPreview ?? null;
+        const canKeep =
+            typeof preview === 'string' &&
+            preview.startsWith('data:') &&
+            syncedReceiptsMap.get(paymentKey) === preview;
+        compactPayments[paymentKey] = canKeep ? { ...entry, proofPreview: '__KEEP__' } : entry;
+    }
+
+    const rawQr = currentState.rules?.paymentQrUrl ?? null;
+    const canKeepQr =
+        typeof rawQr === 'string' && rawQr.startsWith('data:') && syncedQrUrl === rawQr;
+    const compactRules = canKeepQr
+        ? { ...currentState.rules, paymentQrUrl: '__KEEP__' }
+        : currentState.rules;
+
+    return {
+        ...currentState,
+        rules: compactRules,
+        payments: compactPayments,
+    };
+}
+
+function mergeRemoteIntoOrganizerState(local, remote) {
+    const remoteMembersById = Object.fromEntries((remote.members || []).map((m) => [m.id, m]));
+    const mergedMembers = (local.members || []).map((m) => {
+        const rm = remoteMembersById[m.id];
+        if (!rm) return m;
+        if (!m.confirmed && rm.confirmed) {
+            return { ...m, confirmed: true, confirmedAt: rm.confirmedAt || m.confirmedAt };
+        }
+        return m;
+    });
+
+    const mergedPayments = { ...(local.payments || {}) };
+    for (const [paymentKey, remotePay] of Object.entries(remote.payments || {})) {
+        const localPay = mergedPayments[paymentKey];
+        if (!localPay) {
+            mergedPayments[paymentKey] = remotePay;
+            continue;
+        }
+        const remoteSubmittedNew =
+            remotePay.status === 'For Verification' &&
+            (localPay.status === 'Unpaid' ||
+                localPay.status === 'Late' ||
+                localPay.status === 'Delinquent' ||
+                (localPay.status === 'For Verification' &&
+                    remotePay.submittedAt &&
+                    remotePay.submittedAt !== localPay.submittedAt));
+        if (remoteSubmittedNew) {
+            mergedPayments[paymentKey] = { ...localPay, ...remotePay };
+        } else if (!localPay.proofPreview && remotePay.proofPreview) {
+            mergedPayments[paymentKey] = { ...localPay, proofPreview: remotePay.proofPreview };
+        }
+    }
+
+    const localReactions = local.liveRoom?.reactions || {};
+    const remoteReactions = remote.liveRoom?.reactions || {};
+    const reactionKeys = new Set([...Object.keys(localReactions), ...Object.keys(remoteReactions)]);
+    const mergedReactions = {};
+    for (const emoji of reactionKeys) {
+        mergedReactions[emoji] = Math.max(
+            Number(localReactions[emoji] || 0),
+            Number(remoteReactions[emoji] || 0)
+        );
+    }
+
+    const seenLogs = new Set();
+    const mergedLogs = [];
+    for (const entry of [...(remote.auditLog || []), ...(local.auditLog || [])]) {
+        if (!entry?.id || seenLogs.has(entry.id)) continue;
+        seenLogs.add(entry.id);
+        mergedLogs.push(entry);
+        if (mergedLogs.length >= 500) break;
+    }
+
+    return {
+        ...local,
+        members: mergedMembers,
+        payments: mergedPayments,
+        liveRoom: { ...local.liveRoom, reactions: mergedReactions },
+        auditLog: mergedLogs,
+    };
 }
 
 // --- INLINE SVG SPINNING WHEEL ---
@@ -705,7 +780,28 @@ export default function App() {
             : '';
     const isDrawLocked = state.draw.status === 'Locked';
 
-    // Hydrate from Cloudflare D1 when opened with ?g=<groupId> (and poll every 10s in Participant Mode)
+    const stateRef = useRef(state);
+    stateRef.current = state;
+    const lastSyncedUpdatedAtRef = useRef('');
+    const syncedReceiptsRef = useRef(new Map());
+    const syncedQrUrlRef = useRef(null);
+    const skipNextAutoSyncRef = useRef(false);
+    const dirtyRef = useRef(false);
+    const syncInFlightRef = useRef(false);
+
+    const recordSyncedMedia = useCallback((syncedState) => {
+        const nextMap = new Map();
+        for (const [paymentKey, entry] of Object.entries(syncedState.payments || {})) {
+            if (typeof entry?.proofPreview === 'string' && entry.proofPreview.startsWith('data:')) {
+                nextMap.set(paymentKey, entry.proofPreview);
+            }
+        }
+        syncedReceiptsRef.current = nextMap;
+        const qrUrl = syncedState.rules?.paymentQrUrl || null;
+        syncedQrUrlRef.current = typeof qrUrl === 'string' && qrUrl.startsWith('data:') ? qrUrl : null;
+    }, []);
+
+    // Hydrate from Cloudflare D1 when opened with ?g=<groupId> (and poll in Participant or idle Organizer mode)
     const refreshFromCloud = useCallback(
         async (targetGroupId, overrideToken = '') => {
             if (!targetGroupId) return;
@@ -715,6 +811,10 @@ export default function App() {
                 if (typeof remote.hasRecoveryPin === 'boolean') {
                     setHasRecoveryPin(remote.hasRecoveryPin);
                 }
+                lastSyncedUpdatedAtRef.current = remote.updatedAt || '';
+                recordSyncedMedia(remote);
+                skipNextAutoSyncRef.current = true;
+                dirtyRef.current = false;
                 setState((prev) => ({
                     ...prev,
                     ...remote,
@@ -727,30 +827,105 @@ export default function App() {
                 setCloudStatus('local');
             }
         },
-        [cloudMeta]
+        [cloudMeta, recordSyncedMedia]
     );
 
     useEffect(() => {
         if (urlMemberId) setPreviewMemberId(urlMemberId);
-        if (!urlGroupId) return;
-        setCloudStatus('syncing');
-        refreshFromCloud(urlGroupId);
-        if (!isParticipantMode) return;
-        const pollId = setInterval(() => refreshFromCloud(urlGroupId), 10000);
-        return () => clearInterval(pollId);
-    }, [urlGroupId, urlMemberId, isParticipantMode, refreshFromCloud]);
+        const targetGroupId = urlGroupId || cloudMeta?.groupId;
+        if (!targetGroupId) return;
+        if (urlGroupId) {
+            setCloudStatus('syncing');
+            refreshFromCloud(urlGroupId);
+        }
+        if (isParticipantMode) {
+            const pollId = setInterval(() => refreshFromCloud(targetGroupId), 10000);
+            return () => clearInterval(pollId);
+        }
+        const orgPollId = setInterval(() => {
+            if (!dirtyRef.current && !syncInFlightRef.current) {
+                refreshFromCloud(targetGroupId);
+            }
+        }, 15000);
+        return () => clearInterval(orgPollId);
+    }, [urlGroupId, urlMemberId, cloudMeta?.groupId, isParticipantMode, refreshFromCloud]);
 
-    // Debounced auto-sync to Cloudflare D1 when connected as organizer
+    // Debounced auto-sync to Cloudflare D1 with optimistic concurrency + 409 auto-merge
     useEffect(() => {
         if (isParticipantMode || !cloudMeta?.groupId || !cloudMeta?.organizerToken) return;
-        const timer = setTimeout(() => {
+        if (skipNextAutoSyncRef.current) {
+            skipNextAutoSyncRef.current = false;
+            return;
+        }
+        dirtyRef.current = true;
+        const timer = setTimeout(async () => {
+            if (syncInFlightRef.current) return;
+            syncInFlightRef.current = true;
             setCloudStatus('syncing');
-            syncCloudGroup(cloudMeta.groupId, cloudMeta.organizerToken, state)
-                .then(() => setCloudStatus('synced'))
-                .catch(() => setCloudStatus('error'));
+            const groupId = cloudMeta.groupId;
+            const orgToken = cloudMeta.organizerToken;
+            const snapshot = stateRef.current;
+            const compactPayload = buildCompactSyncPayload(
+                snapshot,
+                syncedReceiptsRef.current,
+                syncedQrUrlRef.current
+            );
+            try {
+                const res = await syncCloudGroup(
+                    groupId,
+                    orgToken,
+                    compactPayload,
+                    lastSyncedUpdatedAtRef.current
+                );
+                lastSyncedUpdatedAtRef.current = res.updatedAt || lastSyncedUpdatedAtRef.current;
+                recordSyncedMedia(snapshot);
+                dirtyRef.current = false;
+                setCloudStatus('synced');
+            } catch (err) {
+                if (err?.status === 409) {
+                    try {
+                        const remote = await fetchCloudGroup(groupId, orgToken);
+                        const merged = mergeRemoteIntoOrganizerState(stateRef.current, remote);
+                        const remoteReceiptsMap = new Map();
+                        for (const [paymentKey, entry] of Object.entries(remote.payments || {})) {
+                            if (typeof entry?.proofPreview === 'string' && entry.proofPreview.startsWith('data:')) {
+                                remoteReceiptsMap.set(paymentKey, entry.proofPreview);
+                            }
+                        }
+                        const remoteQrUrl =
+                            typeof remote.rules?.paymentQrUrl === 'string' && remote.rules.paymentQrUrl.startsWith('data:')
+                                ? remote.rules.paymentQrUrl
+                                : null;
+                        const mergedPayload = buildCompactSyncPayload(
+                            merged,
+                            remoteReceiptsMap,
+                            remoteQrUrl
+                        );
+                        const retryRes = await syncCloudGroup(
+                            groupId,
+                            orgToken,
+                            mergedPayload,
+                            remote.updatedAt || ''
+                        );
+                        lastSyncedUpdatedAtRef.current = retryRes.updatedAt || remote.updatedAt || '';
+                        recordSyncedMedia(merged);
+                        skipNextAutoSyncRef.current = true;
+                        dirtyRef.current = false;
+                        setState(merged);
+                        setCloudStatus('synced');
+                        showToast('Synced new member updates');
+                    } catch {
+                        setCloudStatus('error');
+                    }
+                } else {
+                    setCloudStatus('error');
+                }
+            } finally {
+                syncInFlightRef.current = false;
+            }
         }, 650);
         return () => clearTimeout(timer);
-    }, [state, cloudMeta, isParticipantMode]);
+    }, [state, cloudMeta, isParticipantMode, recordSyncedMedia, showToast]);
 
     const uploadInFlightRef = useRef(false);
     const autoUploadCooldownUntilRef = useRef(0);
@@ -761,7 +936,10 @@ export default function App() {
         setCloudStatus('syncing');
         try {
             const meta = await createCloudGroup(state);
-            await syncCloudGroup(meta.groupId, meta.organizerToken, state);
+            const syncRes = await syncCloudGroup(meta.groupId, meta.organizerToken, state);
+            lastSyncedUpdatedAtRef.current = syncRes.updatedAt || '';
+            recordSyncedMedia(state);
+            dirtyRef.current = false;
             saveCloudMeta(meta);
             setCloudMeta(meta);
             setCloudStatus('synced');
@@ -779,7 +957,7 @@ export default function App() {
         } finally {
             uploadInFlightRef.current = false;
         }
-    }, [cloudMeta?.groupId, state, showToast]);
+    }, [cloudMeta?.groupId, state, recordSyncedMedia, showToast]);
 
     // Auto-upload to cloud once organizer adds a group name + at least 2 members (single-flight + 15s failure cooldown)
     useEffect(() => {
@@ -1021,7 +1199,7 @@ export default function App() {
                 rafRef.current = requestAnimationFrame(step);
             }
         },
-        [state.members, clearAnimations, reducedMotion, showToast]
+        [state.members, state.draw.status, state.draw.order, clearAnimations, reducedMotion, showToast]
     );
 
     // --- LIVE ROOM ACTIONS ---
@@ -1035,22 +1213,6 @@ export default function App() {
             },
         }));
         showToast(`Countdown set to ${seconds}s`);
-    };
-
-    const handleSimulateJoin = () => {
-        const offline = state.members.find((m) => !state.liveRoom.viewerIds.includes(m.id));
-        if (!offline) {
-            showToast('All members are already watching live');
-            return;
-        }
-        setState((prev) => ({
-            ...prev,
-            liveRoom: {
-                ...prev.liveRoom,
-                viewerIds: [...prev.liveRoom.viewerIds, offline.id],
-            },
-        }));
-        showToast(`${offline.name} joined the Live Draw Room`);
     };
 
     const handleReaction = (emoji) => {
@@ -1398,36 +1560,42 @@ export default function App() {
     const handleFilePreview = async (file) => {
         if (!file) return;
         if (activeGroupId) {
+            const auth = isParticipantMode
+                ? { memberId: urlMemberId || previewMemberId, inviteToken: urlMemberToken || '' }
+                : { organizerToken: cloudMeta?.organizerToken || '' };
             try {
-                const { url } = await uploadReceiptToR2(activeGroupId, file);
+                const { url } = await uploadReceiptToR2(activeGroupId, file, auth);
                 setPayProofPreview(url);
                 showToast('Receipt uploaded to Cloudflare R2');
                 return;
             } catch {
-                // Fall back to compressed local preview when running offline/local dev
+                // Fall back to compressed local preview when R2 is not enabled or offline
             }
         }
-        const reader = new FileReader();
-        reader.onload = () => {
-            const img = new Image();
-            img.onload = () => {
-                const maxDim = 640;
-                const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
-                const canvas = document.createElement('canvas');
-                canvas.width = Math.max(1, Math.round(img.width * scale));
-                canvas.height = Math.max(1, Math.round(img.height * scale));
-                const ctx = canvas.getContext('2d');
-                if (ctx) {
-                    ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-                    setPayProofPreview(canvas.toDataURL('image/jpeg', 0.65));
-                } else {
-                    setPayProofPreview(reader.result);
-                }
-            };
-            img.onerror = () => setPayProofPreview(reader.result);
-            img.src = reader.result;
-        };
-        reader.readAsDataURL(file);
+        try {
+            const dataUrl = await compressImageToDataUrl(file, { maxDim: 640, quality: 0.65 });
+            setPayProofPreview(dataUrl);
+        } catch {
+            showToast('Could not read receipt image.', 'warn');
+        }
+    };
+
+    const handlePaymentQrUpload = async (file) => {
+        if (!file) return;
+        try {
+            const dataUrl = await compressImageToDataUrl(file, { maxDim: 512, quality: 0.72 });
+            if (dataUrl.length > 260_000) {
+                showToast('QR image is too large. Please pick a smaller screenshot.', 'warn');
+                return;
+            }
+            setState((prev) => ({
+                ...prev,
+                rules: { ...prev.rules, paymentQrUrl: dataUrl },
+            }));
+            showToast('Payment QR saved');
+        } catch {
+            showToast('Could not read QR image.', 'warn');
+        }
     };
 
     const handleResetData = () => {
@@ -1648,14 +1816,6 @@ export default function App() {
                                     <span className="text-xs font-semibold text-slate-700 tabular-nums">
                                         {state.liveRoom.viewerIds.length} / {state.members.length} watching
                                     </span>
-                                    <button
-                                        type="button"
-                                        onClick={handleSimulateJoin}
-                                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-100 text-slate-700 text-[11px] font-semibold hover:bg-slate-200 cursor-pointer"
-                                    >
-                                        <Plus className="w-3 h-3" />
-                                        Simulate Join
-                                    </button>
                                 </div>
                             </div>
 
@@ -1832,7 +1992,7 @@ export default function App() {
                                             <button
                                                 type="button"
                                                 onClick={() => executeDraw(state.draw.seed, drawMode, true)}
-                                                disabled={isAnimating}
+                                                disabled={isAnimating || !state.draw.seed}
                                                 className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-100 text-slate-800 text-xs font-semibold hover:bg-slate-200 disabled:opacity-60 cursor-pointer"
                                             >
                                                 <Play className="w-3.5 h-3.5 text-emerald-600" />
@@ -2668,7 +2828,7 @@ export default function App() {
                             {/* Organizer QR & Submit Reference */}
                             <div className="bg-white rounded-2xl border border-slate-200 p-5 sm:p-6 shadow-sm space-y-5">
                                 <div className="flex flex-col sm:flex-row items-center gap-6">
-                                    <PaymentQR label="Scan with GCash or Maya" />
+                                    <PaymentQR qrUrl={state.rules.paymentQrUrl} label="Scan with GCash or Maya" />
                                     <div className="flex-1 w-full space-y-3 text-sm">
                                         <div className="p-3 rounded-xl bg-slate-50 border border-slate-100">
                                             <div className="text-xs text-slate-500">Organizer</div>
@@ -3023,6 +3183,46 @@ export default function App() {
                                 className="mt-1 w-full px-3 py-2 rounded-xl border border-slate-300 tabular-nums placeholder:text-slate-400"
                             />
                         </label>
+                    </div>
+                    <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
+                        <div className="flex items-center justify-between gap-2">
+                            <div>
+                                <div className="text-xs font-semibold text-slate-900">GCash / Maya QR Code (Optional)</div>
+                                <div className="text-[11px] text-slate-500">
+                                    Shown in Member Link only after you upload your real QR image.
+                                </div>
+                            </div>
+                            {state.rules.paymentQrUrl && (
+                                <button
+                                    type="button"
+                                    onClick={() =>
+                                        setState((prev) => {
+                                            const nextRules = { ...prev.rules };
+                                            delete nextRules.paymentQrUrl;
+                                            return { ...prev, rules: nextRules };
+                                        })
+                                    }
+                                    className="text-[11px] font-semibold text-rose-600 hover:underline cursor-pointer shrink-0"
+                                >
+                                    Remove
+                                </button>
+                            )}
+                        </div>
+                        <div className="flex items-center gap-3">
+                            {state.rules.paymentQrUrl && (
+                                <img
+                                    src={state.rules.paymentQrUrl}
+                                    alt="Uploaded organizer payment QR"
+                                    className="w-16 h-16 object-contain rounded-lg border border-slate-200 bg-white p-1"
+                                />
+                            )}
+                            <input
+                                type="file"
+                                accept="image/png,image/jpeg,image/webp"
+                                onChange={(e) => handlePaymentQrUpload(e.target.files?.[0])}
+                                className="block w-full text-xs text-slate-500 file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-semibold file:bg-white file:border file:border-slate-200 file:text-slate-700 hover:file:bg-slate-100 cursor-pointer"
+                            />
+                        </div>
                     </div>
                     <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
                         <div className="flex items-center justify-between gap-2">
