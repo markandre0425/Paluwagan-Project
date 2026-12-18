@@ -6,6 +6,8 @@ dist
 test-results
 playwright-report
 tests/paluwagan.e2e.spec.js
+tests
+docs
 # Cloudflare Wrangler
 .wrangler/
 .dev.vars
