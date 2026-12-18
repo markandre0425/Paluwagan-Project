@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
+import AppSelect from './components/AppSelect.jsx';
 import {
     Users,
     Calendar,
@@ -2610,20 +2611,18 @@ export default function App() {
                                             </button>
                                             {roomRole === 'viewer' && previewMember && (
                                                 <>
-                                                    <select
-                                                        aria-label="Viewing as member"
+                                                    <AppSelect
+                                                        ariaLabel="Viewing as member"
                                                         value={previewMember.id}
-                                                        onChange={(e) => setPreviewMemberId(e.target.value)}
-                                                        className="w-full sm:w-auto max-w-full min-w-0 min-h-[44px] sm:min-h-0 px-2.5 py-2 rounded-xl border border-slate-300 bg-slate-50 text-base sm:text-xs font-medium text-slate-800 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/50"
-                                                    >
-                                                        {(state.draw.seed && !isAnimating ? orderedMembers : state.members).map((m) => (
-                                                            <option key={m.id} value={m.id}>
-                                                                {state.draw.seed && !isAnimating
-                                                                    ? `As: ${m.name} (#${m.slot})`
-                                                                    : `As: ${m.name}`}
-                                                            </option>
-                                                        ))}
-                                                    </select>
+                                                        onChange={(val) => setPreviewMemberId(val)}
+                                                        options={(state.draw.seed && !isAnimating ? orderedMembers : state.members).map((m) => ({
+                                                            value: m.id,
+                                                            label: state.draw.seed && !isAnimating
+                                                                ? `As: ${m.name} (#${m.slot})`
+                                                                : `As: ${m.name}`,
+                                                        }))}
+                                                        className="sm:w-auto max-w-full !bg-slate-50 !px-2.5 sm:text-xs font-medium !text-slate-800"
+                                                    />
                                                     {previewMember.confirmed ? (
                                                         <span className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-emerald-50 text-emerald-700 border border-emerald-200 text-xs font-semibold">
                                                             <CheckCircle2 className="w-3.5 h-3.5" />
@@ -2838,16 +2837,18 @@ export default function App() {
                                     </label>
                                     <label className="block sm:col-span-2 min-w-0">
                                         <span className="text-xs font-medium text-slate-600">Schedule</span>
-                                        <select
+                                        <AppSelect
+                                            ariaLabel="Schedule"
                                             value={state.schedule}
-                                            onChange={(e) => setState({ ...state, schedule: e.target.value })}
-                                            className="mt-1 w-full min-w-0 min-h-[44px] sm:min-h-0 px-3 py-2 rounded-xl border border-slate-300 text-base sm:text-sm bg-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/50"
-                                        >
-                                            <option value="Daily">Daily</option>
-                                            <option value="Weekly">Weekly</option>
-                                            <option value="15th/30th Semi-Monthly">15th/30th Semi-Monthly</option>
-                                            <option value="Monthly">Monthly</option>
-                                        </select>
+                                            onChange={(val) => setState({ ...state, schedule: val })}
+                                            options={[
+                                                { value: 'Daily', label: 'Daily' },
+                                                { value: 'Weekly', label: 'Weekly' },
+                                                { value: '15th/30th Semi-Monthly', label: '15th/30th Semi-Monthly' },
+                                                { value: 'Monthly', label: 'Monthly' },
+                                            ]}
+                                            className="mt-1"
+                                        />
                                     </label>
                                 </div>
 
@@ -2940,14 +2941,16 @@ export default function App() {
                                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
                                         <label className="block min-w-0">
                                             <span className="font-medium text-slate-600">Fee Type</span>
-                                            <select
+                                            <AppSelect
+                                                ariaLabel="Fee Type"
                                                 value={state.rules.feeType}
-                                                onChange={(e) => setState({ ...state, rules: { ...state.rules, feeType: e.target.value } })}
-                                                className="mt-1 w-full min-w-0 min-h-[44px] sm:min-h-0 px-2.5 py-2 rounded-lg border border-slate-300 bg-white text-base sm:text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/50"
-                                            >
-                                                <option value="fixed">Fixed ₱</option>
-                                                <option value="percent">Percent (%)</option>
-                                            </select>
+                                                onChange={(val) => setState({ ...state, rules: { ...state.rules, feeType: val } })}
+                                                options={[
+                                                    { value: 'fixed', label: 'Fixed ₱' },
+                                                    { value: 'percent', label: 'Percent (%)' },
+                                                ]}
+                                                className="mt-1 !px-2.5 !rounded-lg"
+                                            />
                                         </label>
                                         <label className="block">
                                             <span className="font-medium text-slate-600">Amount</span>
@@ -3001,14 +3004,16 @@ export default function App() {
                                         </label>
                                         <label className="block sm:col-span-2 min-w-0">
                                             <span className="font-medium text-slate-600">Destination</span>
-                                            <select
+                                            <AppSelect
+                                                ariaLabel="Destination"
                                                 value={state.rules.destination}
-                                                onChange={(e) => setState({ ...state, rules: { ...state.rules, destination: e.target.value } })}
-                                                className="mt-1 w-full min-w-0 min-h-[44px] sm:min-h-0 px-2.5 py-2 rounded-lg border border-slate-300 bg-white text-base sm:text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/50"
-                                            >
-                                                <option value="Group Buffer Fund">Group Buffer Fund</option>
-                                                <option value="Delayed Payout Recipient">Delayed Payout Recipient</option>
-                                            </select>
+                                                onChange={(val) => setState({ ...state, rules: { ...state.rules, destination: val } })}
+                                                options={[
+                                                    { value: 'Group Buffer Fund', label: 'Group Buffer Fund' },
+                                                    { value: 'Delayed Payout Recipient', label: 'Delayed Payout Recipient' },
+                                                ]}
+                                                className="mt-1 !px-2.5 !rounded-lg"
+                                            />
                                             <span className="mt-1 block text-[11px] text-slate-500">
                                                 Capped at <strong className="tabular-nums">{formatPHP(maxFeeCap)}</strong> per missed round.
                                             </span>
@@ -3414,21 +3419,19 @@ export default function App() {
                                             Viewing as <span className="text-emerald-700">{previewMember.name}</span> (Slot #{previewMember.slot})
                                         </span>
                                     ) : (
-                                        <select
-                                            aria-label="Preview member portal"
+                                        <AppSelect
+                                            ariaLabel="Preview member portal"
                                             value={previewMember.id}
-                                            onChange={(e) => {
-                                                setPreviewMemberId(e.target.value);
+                                            onChange={(val) => {
+                                                setPreviewMemberId(val);
                                                 setConfirmChecked(false);
                                             }}
-                                            className="w-full sm:w-auto max-w-full min-w-0 min-h-[44px] sm:min-h-0 px-3 py-2 rounded-xl border border-slate-300 bg-slate-50 text-base sm:text-sm font-medium text-slate-900 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/50"
-                                        >
-                                            {orderedMembers.map((m) => (
-                                                <option key={m.id} value={m.id}>
-                                                    Slot #{m.slot} — {m.name}
-                                                </option>
-                                            ))}
-                                        </select>
+                                            options={orderedMembers.map((m) => ({
+                                                value: m.id,
+                                                label: `Slot #${m.slot} — ${m.name}`,
+                                            }))}
+                                            className="sm:w-auto max-w-full !bg-slate-50 font-medium"
+                                        />
                                     )}
                                 </div>
                                 <button
@@ -3573,17 +3576,16 @@ export default function App() {
                                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                                         <label className="block min-w-0">
                                             <span className="text-xs font-medium text-slate-600">Select Round</span>
-                                            <select
+                                            <AppSelect
+                                                ariaLabel="Select Round"
                                                 value={payRound}
-                                                onChange={(e) => setPayRound(Number(e.target.value))}
-                                                className="mt-1 w-full min-w-0 min-h-[44px] sm:min-h-0 px-3 py-2 rounded-xl border border-slate-300 bg-white text-base sm:text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/50"
-                                            >
-                                                {rounds.map((r) => (
-                                                    <option key={r} value={r}>
-                                                        Round {r} — {formatPHP(state.contribution)}
-                                                    </option>
-                                                ))}
-                                            </select>
+                                                onChange={(val) => setPayRound(Number(val))}
+                                                options={rounds.map((r) => ({
+                                                    value: r,
+                                                    label: `Round ${r} — ${formatPHP(state.contribution)}`,
+                                                }))}
+                                                className="mt-1"
+                                            />
                                         </label>
                                         <label className="block">
                                             <span className="text-xs font-medium text-slate-600">GCash / Maya Ref No. *</span>
