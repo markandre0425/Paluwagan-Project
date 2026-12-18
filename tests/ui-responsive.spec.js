@@ -188,7 +188,7 @@ for (const vp of VIEWPORTS) {
       await settingsBtn.click();
       const dialog = page.getByRole('dialog');
       await expect(dialog).toBeVisible();
-      const panel = dialog.locator('> div').nth(1);
+      const panel = dialog.locator('> div').first();
       const panelBox = await panel.boundingBox();
       expect(panelBox, 'Settings modal panel has no boundingBox').not.toBeNull();
       expect(panelBox.x).toBeGreaterThanOrEqual(0);
