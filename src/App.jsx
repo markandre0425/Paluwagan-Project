@@ -19,7 +19,6 @@ import {
     Trash2,
     Settings,
     SlidersHorizontal,
-    ArrowRight,
     X,
     QrCode,
     Award,
@@ -369,7 +368,7 @@ function Modal({ open, onClose, title, children, maxWidth = 'max-w-lg' }) {
     if (!open) return null;
     return (
         <div
-            className="fixed inset-0 z-50 flex items-center justify-center p-4"
+            className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4"
             role="dialog"
             aria-modal="true"
             aria-label={title}
@@ -379,25 +378,25 @@ function Modal({ open, onClose, title, children, maxWidth = 'max-w-lg' }) {
                 tabIndex={-1}
                 aria-label="Close modal backdrop"
                 onClick={onClose}
-                className="fixed inset-0 bg-slate-900/50 backdrop-blur-sm cursor-default"
+                className="fixed inset-0 bg-slate-900/50 backdrop-blur-sm cursor-default no-print"
             />
             <div
                 ref={panelRef}
                 tabIndex={-1}
-                className={`relative z-10 w-full ${maxWidth} bg-white rounded-2xl shadow-xl border border-slate-200 overflow-hidden max-h-[90vh] flex flex-col focus-visible:ring-2 focus-visible:ring-emerald-500/50`}
+                className={`relative z-10 w-full ${maxWidth} bg-white rounded-2xl shadow-xl border border-slate-200 overflow-hidden max-h-[90dvh] flex flex-col focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/50`}
             >
-                <div className="flex items-center justify-between px-5 py-4 border-b border-slate-100">
-                    <h3 className="text-base font-semibold text-slate-900">{title}</h3>
+                <div className="flex items-center justify-between gap-2 shrink-0 px-4 py-3.5 sm:px-5 sm:py-4 border-b border-slate-100">
+                    <h3 className="text-base font-semibold text-slate-900 min-w-0 break-words">{title}</h3>
                     <button
                         type="button"
                         onClick={onClose}
                         aria-label="Close modal"
-                        className="p-2.5 sm:p-1.5 min-h-[44px] min-w-[44px] sm:min-h-0 sm:min-w-0 flex items-center justify-center rounded-lg text-slate-500 hover:text-slate-800 hover:bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/50 cursor-pointer"
+                        className="shrink-0 p-2.5 sm:p-1.5 min-h-[44px] min-w-[44px] sm:min-h-0 sm:min-w-0 flex items-center justify-center rounded-lg text-slate-500 hover:text-slate-800 hover:bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/50 cursor-pointer no-print"
                     >
-                        <X className="w-5 h-5" />
+                        <X className="w-5 h-5 shrink-0" />
                     </button>
                 </div>
-                <div className="overflow-y-auto p-5">{children}</div>
+                <div className="overflow-y-auto overscroll-contain min-w-0 p-4 sm:p-5">{children}</div>
             </div>
         </div>
     );
@@ -589,13 +588,13 @@ function SpinningWheel({
 
     return (
         <div className="relative flex flex-col items-center justify-center py-2 gap-3">
-            <div className="relative flex flex-col items-center justify-center">
+            <div className="relative flex flex-col items-center justify-center w-full max-w-[270px]">
                 <div className="z-10 -mb-2.5 w-0 h-0 border-l-[10px] border-l-transparent border-r-[10px] border-r-transparent border-t-[16px] border-t-slate-900 drop-shadow-sm" />
                 <svg
                     width="270"
                     height="270"
                     viewBox="0 0 270 270"
-                    className="drop-shadow-sm max-w-full h-auto"
+                    className="drop-shadow-sm w-full h-auto"
                     style={{
                         transform: `rotate(${rotation}deg)`,
                         transition:
@@ -674,7 +673,7 @@ function SpinningWheel({
             </div>
             <div
                 aria-live="polite"
-                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold border tabular-nums ${
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-2xl max-w-full text-center text-xs font-semibold border tabular-nums ${
                     spinStatus?.phase === 'revealed'
                         ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
                         : 'bg-white text-slate-700 border-slate-200'
@@ -720,12 +719,12 @@ function DuckRaceTrack({
             >
                 {/* Top Track Header */}
                 <div
-                    className="relative z-20 flex items-center justify-between px-3.5 bg-sky-200/75 border-b border-sky-300/60 text-[11px] font-semibold text-sky-900"
+                    className="relative z-20 flex items-center justify-between gap-2 px-2.5 sm:px-3.5 bg-sky-200/75 border-b border-sky-300/60 text-[11px] font-semibold text-sky-900"
                     style={{ height: `${trackHeaderHeight}px` }}
                 >
-                    <span>Start Gate</span>
-                    <span>Water Arena • {members.length} Racers</span>
-                    <span>Finish</span>
+                    <span className="shrink-0">Start Gate</span>
+                    <span className="truncate"><span className="hidden sm:inline">Water Arena • </span>{members.length} Racers</span>
+                    <span className="shrink-0">Finish</span>
                 </div>
 
                 {/* Racing Pool Area */}
@@ -756,7 +755,7 @@ function DuckRaceTrack({
                     </div>
 
                     {/* All Racers Inside One Shared Arena */}
-                    <div className="absolute inset-y-0 left-2 right-28 flex flex-col">
+                    <div className="absolute inset-y-0 left-1.5 right-24 sm:left-2 sm:right-32 flex flex-col">
                         {members.map((m, idx) => {
                             const pct = Math.min(100, Math.max(0, duckProgress[m.id] ?? 0));
                             const bobPx = duckBob[m.id] ?? 0;
@@ -771,7 +770,7 @@ function DuckRaceTrack({
                                         }}
                                     >
                                         <div
-                                            className="relative inline-flex items-center gap-1 px-2 h-8 rounded-full shadow-sm border-2 border-white text-white text-xs font-bold tabular-nums"
+                                            className="relative inline-flex items-center gap-1 px-1.5 sm:px-2 h-7 sm:h-8 rounded-full shadow-sm border-2 border-white text-white text-[11px] sm:text-xs whitespace-nowrap font-bold tabular-nums"
                                             style={{
                                                 backgroundColor: LANE_COLORS[colorIdx % LANE_COLORS.length],
                                             }}
@@ -787,7 +786,8 @@ function DuckRaceTrack({
                                             <span>#{idx + 1}</span>
                                             {rank && (
                                                 <span className="ml-0.5 px-1.5 py-0.5 rounded-full bg-emerald-100 text-emerald-900 text-[10px] font-extrabold leading-none">
-                                                    Slot {rank}
+                                                    <span className="sm:hidden">#{rank}</span>
+                                                    <span className="hidden sm:inline">Slot {rank}</span>
                                                 </span>
                                             )}
                                         </div>
@@ -2169,30 +2169,30 @@ export default function App() {
         ];
 
     return (
-        <div className="min-h-screen bg-slate-50 text-slate-900 font-sans antialiased flex flex-col">
+        <div className="min-h-dvh bg-slate-50 text-slate-900 font-sans antialiased flex flex-col">
 
             {/* Header */}
             <header className="sticky top-0 z-40 bg-white/95 backdrop-blur-sm border-b border-slate-200 no-print">
                 <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-                    <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 py-3">
-                        <div className="flex items-center justify-between">
-                            <div className="flex items-center gap-2.5">
-                                <div className="w-9 h-9 rounded-xl bg-emerald-600 text-white flex items-center justify-center shadow-sm">
+                    <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-3 py-3">
+                        <div className="flex items-center justify-between gap-2 min-w-0">
+                            <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                                <div className="w-9 h-9 rounded-xl bg-emerald-600 text-white flex items-center justify-center shadow-sm shrink-0">
                                     <ShieldCheck className="w-5 h-5" />
                                 </div>
-                                <div>
+                                <div className="min-w-0">
                                     <h1 className="text-base font-bold tracking-tight text-slate-900 leading-tight">
                                         Paluwagan
                                     </h1>
-                                    <div className="text-xs text-slate-500 leading-tight">{displayGroupName}</div>
+                                    <div className="text-xs text-slate-500 leading-tight truncate max-w-[180px] sm:max-w-[160px] lg:max-w-[240px]">{displayGroupName}</div>
                                 </div>
                             </div>
                             {isParticipantMode ? (
-                                <div className="sm:hidden flex items-center gap-1.5">
+                                <div className="md:hidden flex items-center gap-1.5 shrink-0">
                                     <button
                                         type="button"
                                         onClick={() => refreshFromCloud(urlGroupId)}
-                                        aria-label="Refresh group data"
+                                        aria-label="Refresh"
                                         className="inline-flex items-center justify-center min-h-[44px] min-w-[44px] rounded-lg text-slate-700 bg-slate-100 hover:bg-slate-200 cursor-pointer"
                                     >
                                         <RefreshCw className="w-4 h-4" />
@@ -2203,7 +2203,6 @@ export default function App() {
                                             setUnlockError('');
                                             setShowUnlockModal(true);
                                         }}
-                                        aria-label="Organizer unlock"
                                         className="inline-flex items-center gap-1 min-h-[44px] px-3 rounded-lg text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 cursor-pointer"
                                     >
                                         <Lock className="w-3.5 h-3.5" />
@@ -2214,8 +2213,8 @@ export default function App() {
                                 <button
                                     type="button"
                                     onClick={() => setShowSettingsModal(true)}
-                                    aria-label="Open settings"
-                                    className="sm:hidden inline-flex items-center justify-center min-h-[44px] min-w-[44px] rounded-lg text-slate-600 bg-slate-100 hover:bg-slate-200 cursor-pointer"
+                                    aria-label="Settings"
+                                    className="md:hidden shrink-0 inline-flex items-center justify-center min-h-[44px] min-w-[44px] rounded-lg text-slate-600 bg-slate-100 hover:bg-slate-200 cursor-pointer"
                                 >
                                     <Settings className="w-4 h-4" />
                                 </button>
@@ -2225,7 +2224,7 @@ export default function App() {
                         {/* Navigation (Participant Mode hides organizer-only tabs) */}
                         <nav
                             aria-label="Main navigation"
-                            className="flex items-center p-1 bg-slate-100 rounded-xl border border-slate-200/70 w-full sm:w-auto overflow-x-auto"
+                            className="flex items-center p-1 bg-slate-100 rounded-xl border border-slate-200/70 w-full md:w-auto overflow-x-auto"
                         >
                             {navTabs.map((tab, idx) => {
                                 const Icon = tab.icon;
@@ -2247,26 +2246,26 @@ export default function App() {
                                                 e.currentTarget.parentElement?.children[nextIdx]?.focus();
                                             }
                                         }}
-                                        className={`flex-1 sm:flex-initial inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg text-xs sm:text-sm font-medium whitespace-nowrap transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/50 cursor-pointer ${active
+                                        className={`flex-1 md:flex-initial inline-flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1.5 px-1.5 sm:px-3 py-1.5 sm:py-2 min-h-[44px] sm:min-h-0 rounded-lg text-[11px] sm:text-sm font-medium whitespace-nowrap transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/50 cursor-pointer ${active
                                             ? 'bg-white text-slate-900 shadow-sm ring-1 ring-slate-200/80'
                                             : 'text-slate-600 hover:text-slate-900'
                                             }`}
                                     >
-                                        <Icon className={`w-4 h-4 ${active ? 'text-emerald-600' : 'text-slate-500'}`} />
-                                        <span className="hidden md:inline">{tab.label}</span>
-                                        <span className="md:hidden">{tab.short}</span>
+                                        <Icon className={`w-4 h-4 shrink-0 ${active ? 'text-emerald-600' : 'text-slate-500'}`} />
+                                        <span className="hidden lg:inline">{tab.label}</span>
+                                        <span className="lg:hidden">{tab.short}</span>
                                     </button>
                                 );
                             })}
                         </nav>
 
-                        <div className="hidden sm:flex items-center gap-2">
+                        <div className="hidden md:flex items-center gap-2 shrink-0">
                             {isParticipantMode ? (
                                 <>
                                     <button
                                         type="button"
                                         onClick={() => refreshFromCloud(urlGroupId)}
-                                        className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 hover:bg-emerald-100 cursor-pointer"
+                                        className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 hover:bg-emerald-100 whitespace-nowrap cursor-pointer"
                                     >
                                         <RefreshCw className="w-3.5 h-3.5" />
                                         Refresh
@@ -2277,7 +2276,7 @@ export default function App() {
                                             setUnlockError('');
                                             setShowUnlockModal(true);
                                         }}
-                                        className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 cursor-pointer"
+                                        className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 whitespace-nowrap cursor-pointer"
                                     >
                                         <Lock className="w-3.5 h-3.5 text-slate-500" />
                                         Organizer
@@ -2287,7 +2286,7 @@ export default function App() {
                                 <button
                                     type="button"
                                     onClick={() => setShowSettingsModal(true)}
-                                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-sm font-medium text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 cursor-pointer"
+                                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-sm font-medium text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 whitespace-nowrap cursor-pointer"
                                 >
                                     <Settings className="w-4 h-4 text-slate-500" />
                                     Settings
@@ -2323,7 +2322,7 @@ export default function App() {
                             <button
                                 type="button"
                                 onClick={() => refreshFromCloud(activeGroupId)}
-                                className="px-3 py-1.5 rounded-lg bg-amber-900 text-white text-xs font-semibold hover:bg-amber-800 cursor-pointer shrink-0"
+                                className="px-3 py-2 sm:py-1.5 min-h-[44px] sm:min-h-0 rounded-lg bg-amber-900 text-white text-xs font-semibold hover:bg-amber-800 cursor-pointer shrink-0"
                             >
                                 Retry
                             </button>
@@ -2343,7 +2342,7 @@ export default function App() {
                         <button
                             type="button"
                             onClick={handleRetrySync}
-                            className="px-3 py-1.5 rounded-lg bg-amber-900 text-white text-xs font-semibold hover:bg-amber-800 cursor-pointer shrink-0"
+                            className="px-3 py-2 sm:py-1.5 min-h-[44px] sm:min-h-0 rounded-lg bg-amber-900 text-white text-xs font-semibold hover:bg-amber-800 cursor-pointer shrink-0"
                         >
                             Retry Sync
                         </button>
@@ -2394,7 +2393,7 @@ export default function App() {
                             </div>
 
                             {!isParticipantMode && (
-                                <div className="inline-flex p-1 bg-slate-100 rounded-xl border border-slate-200 self-start lg:self-auto">
+                                <div className="inline-flex w-full sm:w-auto p-1 bg-slate-100 rounded-xl border border-slate-200 self-start lg:self-auto">
                                     {[
                                         { id: 'host', label: 'Host Controls' },
                                         { id: 'viewer', label: 'Member Viewer' },
@@ -2402,8 +2401,9 @@ export default function App() {
                                         <button
                                             key={r.id}
                                             type="button"
+                                            aria-pressed={roomRole === r.id}
                                             onClick={() => setRoomRole(r.id)}
-                                            className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${roomRole === r.id ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600'
+                                            className={`flex-1 sm:flex-initial min-h-[44px] sm:min-h-0 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${roomRole === r.id ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600 hover:text-slate-900'
                                                 }`}
                                         >
                                             {r.label}
@@ -2446,13 +2446,13 @@ export default function App() {
                                                 type="button"
                                                 onClick={() => executeDraw(generateSeedCode(), drawMode, false)}
                                                 disabled={isAnimating || isDrawLocked}
-                                                className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-emerald-500 text-slate-950 text-sm font-bold hover:bg-emerald-400 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+                                                className="inline-flex items-center justify-center gap-2 px-5 py-2.5 min-h-[44px] sm:min-h-0 rounded-xl bg-emerald-500 text-slate-950 text-sm font-bold hover:bg-emerald-400 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
                                             >
                                                 {isDrawLocked ? <Lock className="w-4 h-4" /> : <Radio className="w-4 h-4" />}
                                                 {isDrawLocked ? 'Order Locked' : isAnimating ? 'Drawing...' : 'Start Live Draw'}
                                             </button>
                                             {!isDrawLocked && (
-                                                <div className="flex items-center gap-1.5 justify-end">
+                                                <div className="grid grid-cols-3 sm:flex sm:items-center gap-2 sm:gap-1.5 sm:justify-end">
                                                     {[
                                                         { label: '10s', sec: 10 },
                                                         { label: '30s', sec: 30 },
@@ -2467,7 +2467,7 @@ export default function App() {
                                                                     ? executeDraw(generateSeedCode(), drawMode, false)
                                                                     : handleCountdownPreset(p.sec)
                                                             }
-                                                            className="px-2.5 py-1 rounded-lg bg-slate-800 text-slate-300 text-[11px] font-medium hover:bg-slate-700 disabled:opacity-50 cursor-pointer"
+                                                            className="px-2.5 py-1.5 sm:py-1 min-h-[44px] sm:min-h-0 rounded-lg bg-slate-800 text-slate-300 text-xs sm:text-[11px] font-medium hover:bg-slate-700 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
                                                         >
                                                             {p.label}
                                                         </button>
@@ -2479,7 +2479,7 @@ export default function App() {
                                 </div>
 
                                 {/* Synced Animation Stage */}
-                                <div className="bg-white rounded-2xl border border-slate-200 p-5 sm:p-6 shadow-sm space-y-5">
+                                <div className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-6 shadow-sm space-y-5">
                                     <div className="flex flex-wrap items-center justify-between gap-3">
                                         <div>
                                             <h2 className="text-base font-bold text-slate-900">
@@ -2490,7 +2490,7 @@ export default function App() {
                                             </p>
                                         </div>
                                         {roomRole === 'host' && (
-                                            <div className="inline-flex p-1 bg-slate-100 rounded-xl border border-slate-200">
+                                            <div className="inline-flex w-full sm:w-auto p-1 bg-slate-100 rounded-xl border border-slate-200">
                                                 {[
                                                     { id: 'wheel', label: 'Spinning Wheel' },
                                                     { id: 'duck', label: 'Duck Race' },
@@ -2498,8 +2498,9 @@ export default function App() {
                                                     <button
                                                         key={m.id}
                                                         type="button"
+                                                        aria-pressed={drawMode === m.id}
                                                         onClick={() => setDrawMode(m.id)}
-                                                        className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${drawMode === m.id ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600'
+                                                        className={`flex-1 sm:flex-initial min-h-[44px] sm:min-h-0 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${drawMode === m.id ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600 hover:text-slate-900'
                                                             }`}
                                                     >
                                                         {m.label}
@@ -2509,7 +2510,7 @@ export default function App() {
                                         )}
                                     </div>
 
-                                    <div className="bg-slate-50 rounded-2xl border border-slate-100 p-4 sm:p-6">
+                                    <div className="bg-slate-50 rounded-2xl border border-slate-100 p-3 sm:p-6">
                                         {drawMode === 'wheel' ? (
                                             <SpinningWheel
                                                 pool={activeWheelPool}
@@ -2537,13 +2538,14 @@ export default function App() {
 
                                     {/* Live Reaction Bar */}
                                     <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-slate-100">
-                                        <div className="flex items-center gap-2">
+                                        <div className="flex flex-wrap items-center gap-2">
                                             {['🔥', '👏', '🍀', '😂'].map((emoji) => (
                                                 <button
                                                     key={emoji}
                                                     type="button"
+                                                    aria-label={`React with ${emoji}`}
                                                     onClick={() => handleReaction(emoji)}
-                                                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-slate-50 border border-slate-200 hover:bg-slate-100 text-xs font-semibold transition-transform active:scale-95 cursor-pointer"
+                                                    className="inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[44px] sm:min-h-0 rounded-full bg-slate-50 border border-slate-200 hover:bg-slate-100 text-xs font-semibold transition-transform active:scale-95 cursor-pointer"
                                                 >
                                                     <span>{emoji}</span>
                                                     <span className="tabular-nums text-slate-700">
@@ -2554,11 +2556,11 @@ export default function App() {
                                         </div>
                                         {roomRole === 'host' && state.draw.status !== 'Locked' && (
                                             confirmLockOrder ? (
-                                                <div className="inline-flex items-center gap-1.5">
+                                                <div className="flex flex-wrap items-center gap-1.5 w-full sm:w-auto">
                                                     <button
                                                         type="button"
                                                         onClick={handleLockOrder}
-                                                        className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-700 cursor-pointer"
+                                                        className="inline-flex items-center justify-center gap-1.5 px-3 py-2 min-h-[44px] sm:min-h-0 rounded-xl bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-700 cursor-pointer"
                                                     >
                                                         <Lock className="w-3.5 h-3.5" />
                                                         Confirm Lock ({confirmedCount}/{orderedMembers.length})
@@ -2566,7 +2568,7 @@ export default function App() {
                                                     <button
                                                         type="button"
                                                         onClick={() => setConfirmLockOrder(false)}
-                                                        className="px-2.5 py-2 rounded-xl border border-slate-200 text-slate-700 text-xs font-semibold hover:bg-slate-50 cursor-pointer"
+                                                        className="px-3 py-2 min-h-[44px] sm:min-h-0 rounded-xl border border-slate-200 text-slate-700 text-xs font-semibold hover:bg-slate-50 cursor-pointer"
                                                     >
                                                         Cancel
                                                     </button>
@@ -2575,7 +2577,7 @@ export default function App() {
                                                 <button
                                                     type="button"
                                                     onClick={() => setConfirmLockOrder(true)}
-                                                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-900 text-white text-xs font-semibold hover:bg-slate-800 cursor-pointer"
+                                                    className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 min-h-[44px] sm:min-h-0 rounded-xl bg-slate-900 text-white text-xs font-semibold hover:bg-slate-800 cursor-pointer"
                                                 >
                                                     <Lock className="w-3.5 h-3.5" />
                                                     Lock & Publish Order
@@ -2596,12 +2598,12 @@ export default function App() {
                                                 ({state.draw.status})
                                             </span>
                                         </div>
-                                        <div className="flex flex-wrap items-center gap-2">
+                                        <div className="flex flex-wrap items-center gap-2 min-w-0 w-full sm:w-auto">
                                             <button
                                                 type="button"
                                                 onClick={() => executeDraw(state.draw.seed, drawMode, true)}
                                                 disabled={isAnimating || !state.draw.seed}
-                                                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-100 text-slate-800 text-xs font-semibold hover:bg-slate-200 disabled:opacity-60 cursor-pointer"
+                                                className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 min-h-[44px] sm:min-h-0 rounded-xl bg-slate-100 text-slate-800 text-xs font-semibold hover:bg-slate-200 disabled:opacity-60 disabled:cursor-not-allowed cursor-pointer"
                                             >
                                                 <Play className="w-3.5 h-3.5 text-emerald-600" />
                                                 Replay Draw
@@ -2612,7 +2614,7 @@ export default function App() {
                                                         aria-label="Viewing as member"
                                                         value={previewMember.id}
                                                         onChange={(e) => setPreviewMemberId(e.target.value)}
-                                                        className="px-2.5 py-2 rounded-xl border border-slate-300 bg-slate-50 text-base sm:text-xs font-medium text-slate-800 cursor-pointer"
+                                                        className="w-full sm:w-auto max-w-full min-w-0 min-h-[44px] sm:min-h-0 px-2.5 py-2 rounded-xl border border-slate-300 bg-slate-50 text-base sm:text-xs font-medium text-slate-800 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/50"
                                                     >
                                                         {(state.draw.seed && !isAnimating ? orderedMembers : state.members).map((m) => (
                                                             <option key={m.id} value={m.id}>
@@ -2632,7 +2634,7 @@ export default function App() {
                                                             type="button"
                                                             onClick={() => handleConfirmMember(previewMember.id)}
                                                             disabled={isConfirmingSlot}
-                                                            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-700 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+                                                            className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 min-h-[44px] sm:min-h-0 rounded-xl bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-700 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
                                                         >
                                                             <CheckCircle2 className="w-3.5 h-3.5" />
                                                             I Confirm My Slot & Rules
@@ -2654,7 +2656,7 @@ export default function App() {
                             </div>
 
                             {/* Right Column: Shareable Join Link & Result Order */}
-                            <div className="lg:col-span-4 space-y-5">
+                            <div className="lg:col-span-4 min-w-0 space-y-5">
                                 <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-3">
                                     <h3 className="text-sm font-bold text-slate-900">Shareable Join Link</h3>
                                     <div className="rounded-xl border border-slate-200 overflow-hidden bg-slate-50">
@@ -2681,7 +2683,7 @@ export default function App() {
                                     <button
                                         type="button"
                                         onClick={() => copyText(buildInviteText(), 'invite')}
-                                        className="w-full inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-700 cursor-pointer"
+                                        className="w-full inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 min-h-[44px] sm:min-h-0 rounded-xl bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-700 cursor-pointer"
                                     >
                                         {copiedKey === 'invite' ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
                                         {copiedKey === 'invite' ? 'Invite Copied!' : 'Copy Invite for Messenger'}
@@ -2696,7 +2698,7 @@ export default function App() {
                                             <button
                                                 type="button"
                                                 onClick={() => setActiveTab('draw')}
-                                                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-slate-900 text-white text-xs font-semibold hover:bg-slate-800 cursor-pointer"
+                                                className="inline-flex items-center justify-center gap-1 px-3 py-2 sm:py-1.5 min-h-[44px] sm:min-h-0 rounded-lg bg-slate-900 text-white text-xs font-semibold hover:bg-slate-800 cursor-pointer"
                                             >
                                                 Go to Draw &amp; Setup
                                             </button>
@@ -2813,8 +2815,8 @@ export default function App() {
                                     />
                                 </label>
 
-                                <div className="grid grid-cols-2 gap-3">
-                                    <label className="block">
+                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                                    <label className="block min-w-0">
                                         <span className="text-xs font-medium text-slate-600">Contribution (₱)</span>
                                         <input
                                             type="number"
@@ -2822,24 +2824,24 @@ export default function App() {
                                             placeholder="1000"
                                             value={state.contribution || ''}
                                             onChange={(e) => setState({ ...state, contribution: Number(e.target.value) || 0 })}
-                                            className="mt-1 w-full px-3 py-2 rounded-xl border border-slate-300 text-base sm:text-sm tabular-nums placeholder:text-slate-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/50"
+                                            className="mt-1 w-full min-w-0 px-3 py-2 rounded-xl border border-slate-300 text-base sm:text-sm tabular-nums placeholder:text-slate-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/50"
                                         />
                                     </label>
-                                    <label className="block">
+                                    <label className="block min-w-0">
                                         <span className="text-xs font-medium text-slate-600">Start Date</span>
                                         <input
                                             type="date"
                                             value={state.startDate}
                                             onChange={(e) => setState({ ...state, startDate: e.target.value })}
-                                            className="mt-1 w-full px-3 py-2 rounded-xl border border-slate-300 text-base sm:text-sm tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/50"
+                                            className="mt-1 w-full min-w-0 px-3 py-2 rounded-xl border border-slate-300 text-base sm:text-sm tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/50"
                                         />
                                     </label>
-                                    <label className="block col-span-2">
+                                    <label className="block sm:col-span-2 min-w-0">
                                         <span className="text-xs font-medium text-slate-600">Schedule</span>
                                         <select
                                             value={state.schedule}
                                             onChange={(e) => setState({ ...state, schedule: e.target.value })}
-                                            className="mt-1 w-full px-3 py-2 rounded-xl border border-slate-300 text-base sm:text-sm bg-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/50"
+                                            className="mt-1 w-full min-w-0 min-h-[44px] sm:min-h-0 px-3 py-2 rounded-xl border border-slate-300 text-base sm:text-sm bg-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/50"
                                         >
                                             <option value="Daily">Daily</option>
                                             <option value="Weekly">Weekly</option>
@@ -2868,13 +2870,13 @@ export default function App() {
                                                 value={newMemberName}
                                                 onChange={(e) => setNewMemberName(e.target.value)}
                                                 onKeyDown={(e) => e.key === 'Enter' && handleAddMember()}
-                                                className="flex-1 px-3 py-2 rounded-xl border border-slate-300 text-base sm:text-sm placeholder:text-slate-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/50"
+                                                className="flex-1 min-w-0 px-3 py-2 rounded-xl border border-slate-300 text-base sm:text-sm placeholder:text-slate-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/50"
                                             />
                                             <button
                                                 type="button"
                                                 onClick={handleAddMember}
                                                 disabled={!newMemberName.trim()}
-                                                className="inline-flex items-center gap-1 px-3 py-2 rounded-xl bg-slate-900 text-white text-xs font-semibold hover:bg-slate-800 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+                                                className="shrink-0 inline-flex items-center justify-center gap-1 px-3.5 py-2 min-h-[44px] sm:min-h-0 rounded-xl bg-slate-900 text-white text-xs font-semibold hover:bg-slate-800 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
                                             >
                                                 <Plus className="w-4 h-4" /> Add
                                             </button>
@@ -2918,15 +2920,16 @@ export default function App() {
                                     </div>
                                     <button
                                         type="button"
+                                        aria-pressed={state.rules.lateFeeEnabled}
                                         onClick={() =>
                                             setState({
                                                 ...state,
                                                 rules: { ...state.rules, lateFeeEnabled: !state.rules.lateFeeEnabled },
                                             })
                                         }
-                                        className={`px-3 py-1 rounded-full text-xs font-semibold border cursor-pointer ${state.rules.lateFeeEnabled
-                                            ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                                            : 'bg-slate-100 text-slate-600 border-slate-200'
+                                        className={`shrink-0 px-3.5 py-1.5 sm:py-1 min-h-[44px] sm:min-h-0 rounded-full text-xs font-semibold border transition-colors cursor-pointer ${state.rules.lateFeeEnabled
+                                            ? 'bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100'
+                                            : 'bg-slate-100 text-slate-600 border-slate-200 hover:bg-slate-200'
                                             }`}
                                     >
                                         {state.rules.lateFeeEnabled ? 'Enabled' : 'Disabled'}
@@ -2934,13 +2937,13 @@ export default function App() {
                                 </div>
 
                                 {state.rules.lateFeeEnabled && (
-                                    <div className="grid grid-cols-2 gap-3 text-xs">
-                                        <label className="block">
+                                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                                        <label className="block min-w-0">
                                             <span className="font-medium text-slate-600">Fee Type</span>
                                             <select
                                                 value={state.rules.feeType}
                                                 onChange={(e) => setState({ ...state, rules: { ...state.rules, feeType: e.target.value } })}
-                                                className="mt-1 w-full px-2.5 py-2 rounded-lg border border-slate-300 bg-white text-sm"
+                                                className="mt-1 w-full min-w-0 min-h-[44px] sm:min-h-0 px-2.5 py-2 rounded-lg border border-slate-300 bg-white text-base sm:text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/50"
                                             >
                                                 <option value="fixed">Fixed ₱</option>
                                                 <option value="percent">Percent (%)</option>
@@ -2996,12 +2999,12 @@ export default function App() {
                                                 className="mt-1 w-full px-2.5 py-2 rounded-lg border border-slate-300 text-base sm:text-sm tabular-nums placeholder:text-slate-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/50"
                                             />
                                         </label>
-                                        <label className="block col-span-2">
+                                        <label className="block sm:col-span-2 min-w-0">
                                             <span className="font-medium text-slate-600">Destination</span>
                                             <select
                                                 value={state.rules.destination}
                                                 onChange={(e) => setState({ ...state, rules: { ...state.rules, destination: e.target.value } })}
-                                                className="mt-1 w-full px-2.5 py-2 rounded-lg border border-slate-300 bg-white text-sm"
+                                                className="mt-1 w-full min-w-0 min-h-[44px] sm:min-h-0 px-2.5 py-2 rounded-lg border border-slate-300 bg-white text-base sm:text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/50"
                                             >
                                                 <option value="Group Buffer Fund">Group Buffer Fund</option>
                                                 <option value="Delayed Payout Recipient">Delayed Payout Recipient</option>
@@ -3025,11 +3028,11 @@ export default function App() {
                                             Seed: <span className="font-mono font-semibold text-slate-700">{state.draw.seed || 'Not drawn yet'}</span>
                                         </p>
                                     </div>
-                                    <div className="flex items-center gap-2">
+                                    <div className="flex flex-wrap items-center gap-2">
                                         <button
                                             type="button"
                                             onClick={() => setActiveTab('live')}
-                                            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-700 cursor-pointer"
+                                            className="inline-flex items-center justify-center gap-1.5 px-3 py-2 min-h-[44px] sm:min-h-0 rounded-xl bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-700 cursor-pointer whitespace-nowrap"
                                         >
                                             <Radio className="w-3.5 h-3.5" />
                                             Open Live Draw Room
@@ -3041,7 +3044,7 @@ export default function App() {
                                                     setActiveTab('live');
                                                     executeDraw(state.draw.seed, drawMode, true);
                                                 }}
-                                                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-100 text-slate-800 text-xs font-semibold hover:bg-slate-200 cursor-pointer"
+                                                className="inline-flex items-center justify-center gap-1.5 px-3 py-2 min-h-[44px] sm:min-h-0 rounded-xl bg-slate-100 text-slate-800 text-xs font-semibold hover:bg-slate-200 cursor-pointer whitespace-nowrap"
                                             >
                                                 <Play className="w-3.5 h-3.5 text-emerald-600" />
                                                 Replay
@@ -3057,19 +3060,19 @@ export default function App() {
                                         </div>
                                     ) : (
                                         orderedMembers.map((m) => (
-                                            <div key={m.id} className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 bg-white text-sm">
-                                                <div>
+                                            <div key={m.id} className="flex flex-wrap items-center justify-between gap-2 px-3 sm:px-4 py-3 bg-white text-sm">
+                                                <div className="min-w-0">
                                                     <span className="font-bold text-emerald-700 mr-2 tabular-nums">#{m.slot}</span>
-                                                    <span className="font-semibold text-slate-900">{m.name}</span>
+                                                    <span className="font-semibold text-slate-900 break-words">{m.name}</span>
                                                     {m.confirmedAt && (
                                                         <div className="text-[11px] text-slate-500 tabular-nums">Confirmed {m.confirmedAt}</div>
                                                     )}
                                                 </div>
-                                                <div className="flex items-center gap-2">
+                                                <div className="flex flex-wrap items-center gap-2">
                                                     <button
                                                         type="button"
                                                         onClick={() => handleCopyMemberInvite(m)}
-                                                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-100 text-slate-700 text-xs font-semibold hover:bg-slate-200 cursor-pointer"
+                                                        className="inline-flex items-center justify-center gap-1 px-2.5 py-2 sm:py-1.5 min-h-[44px] sm:min-h-0 rounded-lg bg-slate-100 text-slate-700 text-xs font-semibold hover:bg-slate-200 cursor-pointer whitespace-nowrap"
                                                     >
                                                         {copiedKey === `member-link-${m.id}` ? (
                                                             <Check className="w-3.5 h-3.5 text-emerald-600" />
@@ -3086,7 +3089,7 @@ export default function App() {
                                                         <button
                                                             type="button"
                                                             onClick={() => handleConfirmMember(m.id)}
-                                                            className="px-3 py-1.5 rounded-lg bg-amber-50 text-amber-800 border border-amber-200 text-xs font-semibold hover:bg-amber-100 cursor-pointer"
+                                                            className="px-3 py-2 sm:py-1.5 min-h-[44px] sm:min-h-0 rounded-lg bg-amber-50 text-amber-800 border border-amber-200 text-xs font-semibold hover:bg-amber-100 cursor-pointer whitespace-nowrap"
                                                         >
                                                             Mark Confirmed
                                                         </button>
@@ -3113,9 +3116,9 @@ export default function App() {
                                         state.auditLog.map((entry) => (
                                             <div
                                                 key={entry.id}
-                                                className="flex items-start justify-between gap-3 px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-100 text-xs"
+                                                className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-1 sm:gap-3 px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-100 text-xs"
                                             >
-                                                <span className="text-slate-700">{entry.text}</span>
+                                                <span className="text-slate-700 min-w-0 break-words">{entry.text}</span>
                                                 <span className="text-[11px] text-slate-500 tabular-nums shrink-0">{entry.time}</span>
                                             </div>
                                         ))
@@ -3131,26 +3134,26 @@ export default function App() {
                     <div className="space-y-6">
                         {/* 4 KPI Cards */}
                         <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
-                            <div className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 shadow-sm">
+                            <div className="bg-white rounded-2xl border border-slate-200 p-3.5 sm:p-5 min-w-0 shadow-sm">
                                 <div className="text-xs font-medium text-slate-500">Total Pot</div>
-                                <div className="mt-1.5 text-2xl font-bold text-slate-900 tabular-nums">{formatPHP(poolPerRound)}</div>
+                                <div className="mt-1.5 text-lg sm:text-2xl font-bold text-slate-900 tabular-nums break-words">{formatPHP(poolPerRound)}</div>
                                 <div className="mt-1 text-xs text-slate-500">Round {selectedRound} target</div>
                             </div>
-                            <div className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 shadow-sm">
+                            <div className="bg-white rounded-2xl border border-slate-200 p-3.5 sm:p-5 min-w-0 shadow-sm">
                                 <div className="text-xs font-medium text-emerald-700">Collected</div>
-                                <div className="mt-1.5 text-2xl font-bold text-emerald-700 tabular-nums">
+                                <div className="mt-1.5 text-lg sm:text-2xl font-bold text-emerald-700 tabular-nums break-words">
                                     {formatPHP(roundKpis.collected)}
                                 </div>
                                 <div className="mt-1 text-xs text-slate-500">Verified payments</div>
                             </div>
-                            <div className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 shadow-sm">
+                            <div className="bg-white rounded-2xl border border-slate-200 p-3.5 sm:p-5 min-w-0 shadow-sm">
                                 <div className="text-xs font-medium text-amber-700">Pending Verification</div>
-                                <div className="mt-1.5 text-2xl font-bold text-amber-700 tabular-nums">{roundKpis.pendingCount}</div>
+                                <div className="mt-1.5 text-lg sm:text-2xl font-bold text-amber-700 tabular-nums break-words">{roundKpis.pendingCount}</div>
                                 <div className="mt-1 text-xs text-slate-500">Awaiting review</div>
                             </div>
-                            <div className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 shadow-sm">
+                            <div className="bg-white rounded-2xl border border-slate-200 p-3.5 sm:p-5 min-w-0 shadow-sm">
                                 <div className="text-xs font-medium text-rose-700">Overdue / Late</div>
-                                <div className="mt-1.5 text-2xl font-bold text-rose-700 tabular-nums">
+                                <div className="mt-1.5 text-lg sm:text-2xl font-bold text-rose-700 tabular-nums break-words">
                                     {formatPHP(roundKpis.overdueAmount)}
                                 </div>
                                 <div className="mt-1 text-xs text-slate-500">{roundKpis.overdueCount} member(s)</div>
@@ -3160,13 +3163,14 @@ export default function App() {
                         {/* Round Switcher & Table */}
                         <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
                             <div className="p-4 border-b border-slate-100 flex flex-wrap items-center justify-between gap-3">
-                                <div className="inline-flex flex-wrap gap-1 p-1 bg-slate-100 rounded-xl border border-slate-200">
+                                <div className="flex flex-nowrap sm:flex-wrap overflow-x-auto max-w-full gap-1 p-1 bg-slate-100 rounded-xl border border-slate-200">
                                     {rounds.map((r) => (
                                         <button
                                             key={r}
                                             type="button"
+                                            aria-pressed={selectedRound === r}
                                             onClick={() => setSelectedRound(r)}
-                                            className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${selectedRound === r ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600 hover:text-slate-900'
+                                            className={`whitespace-nowrap shrink-0 px-3.5 py-2 sm:py-1.5 min-h-[44px] sm:min-h-0 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${selectedRound === r ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600 hover:text-slate-900'
                                                 }`}
                                         >
                                             Round {r}
@@ -3182,7 +3186,7 @@ export default function App() {
                                 <table className="w-full text-left border-collapse">
                                     <thead>
                                         <tr className="bg-slate-50 border-b border-slate-200 text-xs font-semibold text-slate-600">
-                                            <th className="py-3 px-4">Slot & Member</th>
+                                            <th className="py-3 px-4 sticky left-0 z-10 bg-slate-50 shadow-[1px_0_0_0_#e2e8f0]">Slot & Member</th>
                                             <th className="py-3 px-4">Payout Status</th>
                                             <th className="py-3 px-4 text-right">Due + Fee</th>
                                             <th className="py-3 px-4">Payment Status</th>
@@ -3212,9 +3216,9 @@ export default function App() {
                                             const isRoundRecipient = m.slot === selectedRound;
 
                                             return (
-                                                <tr key={m.id} className="hover:bg-slate-50/70 transition-colors">
-                                                    <td className="py-3.5 px-4 whitespace-nowrap">
-                                                        <div className="font-semibold text-slate-900">
+                                                <tr key={m.id} className="group hover:bg-slate-50/70 transition-colors">
+                                                    <td className="py-3.5 px-4 whitespace-nowrap sticky left-0 z-10 bg-white group-hover:bg-slate-50 max-w-[165px] sm:max-w-none shadow-[1px_0_0_0_#e2e8f0]">
+                                                        <div className="font-semibold text-slate-900 truncate">
                                                             <span className="text-emerald-700 mr-1.5 tabular-nums">#{m.slot}</span>
                                                             {m.name}
                                                             {isRoundRecipient && (
@@ -3224,7 +3228,7 @@ export default function App() {
                                                             )}
                                                         </div>
                                                         {p.refNumber && (
-                                                            <div className="text-[11px] font-mono text-slate-500">Ref: {p.refNumber}</div>
+                                                            <div className="text-[11px] font-mono text-slate-500 truncate">Ref: {p.refNumber}</div>
                                                         )}
                                                     </td>
                                                     <td className="py-3.5 px-4 whitespace-nowrap text-xs">
@@ -3236,7 +3240,7 @@ export default function App() {
                                                             <button
                                                                 type="button"
                                                                 onClick={() => handleReleasePayout(m, selectedRound)}
-                                                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-700 cursor-pointer"
+                                                                className="inline-flex items-center justify-center gap-1 px-3 py-2 sm:px-2.5 sm:py-1 min-h-[44px] sm:min-h-0 rounded-lg bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-700 cursor-pointer"
                                                             >
                                                                 Release Payout
                                                             </button>
@@ -3252,12 +3256,12 @@ export default function App() {
                                                     <td className="py-3.5 px-4 whitespace-nowrap">
                                                         <StatusBadge status={p.status} />
                                                     </td>
-                                                    <td className="py-3.5 px-4 text-right whitespace-nowrap space-x-1.5">
+                                                    <td className="py-3.5 px-4 text-right whitespace-nowrap space-x-2 sm:space-x-1.5">
                                                         {p.status === 'For Verification' && (
                                                             <button
                                                                 type="button"
                                                                 onClick={() => setReviewTarget({ round: selectedRound, member: m })}
-                                                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-amber-600 text-white text-xs font-semibold hover:bg-amber-700 cursor-pointer"
+                                                                className="inline-flex items-center justify-center gap-1 px-3 py-2 sm:px-2.5 sm:py-1.5 min-h-[44px] sm:min-h-0 rounded-lg bg-amber-600 text-white text-xs font-semibold hover:bg-amber-700 cursor-pointer"
                                                             >
                                                                 Review Proof
                                                             </button>
@@ -3266,7 +3270,7 @@ export default function App() {
                                                             <button
                                                                 type="button"
                                                                 onClick={() => handleSetPaymentStatus(selectedRound, m, 'Paid')}
-                                                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-700 cursor-pointer"
+                                                                className="inline-flex items-center justify-center gap-1 px-3 py-2 sm:px-2.5 sm:py-1.5 min-h-[44px] sm:min-h-0 rounded-lg bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-700 cursor-pointer"
                                                             >
                                                                 Mark Paid
                                                             </button>
@@ -3275,7 +3279,7 @@ export default function App() {
                                                             <button
                                                                 type="button"
                                                                 onClick={() => handleSetPaymentStatus(selectedRound, m, 'Late')}
-                                                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-amber-50 text-amber-800 border border-amber-200 text-xs font-semibold hover:bg-amber-100 cursor-pointer"
+                                                                className="inline-flex items-center justify-center gap-1 px-3 py-2 sm:px-2.5 sm:py-1.5 min-h-[44px] sm:min-h-0 rounded-lg bg-amber-50 text-amber-800 border border-amber-200 text-xs font-semibold hover:bg-amber-100 cursor-pointer"
                                                             >
                                                                 Mark Late
                                                             </button>
@@ -3284,7 +3288,7 @@ export default function App() {
                                                             <button
                                                                 type="button"
                                                                 onClick={() => handleSetPaymentStatus(selectedRound, m, 'Delinquent')}
-                                                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-rose-50 text-rose-700 border border-rose-200 text-xs font-semibold hover:bg-rose-100 cursor-pointer"
+                                                                className="inline-flex items-center justify-center gap-1 px-3 py-2 sm:px-2.5 sm:py-1.5 min-h-[44px] sm:min-h-0 rounded-lg bg-rose-50 text-rose-700 border border-rose-200 text-xs font-semibold hover:bg-rose-100 cursor-pointer"
                                                             >
                                                                 Mark Delinquent
                                                             </button>
@@ -3293,7 +3297,7 @@ export default function App() {
                                                             <button
                                                                 type="button"
                                                                 onClick={() => setWaiveTarget({ round: selectedRound, member: m })}
-                                                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-50 text-emerald-700 border border-emerald-200 text-xs font-semibold hover:bg-emerald-100 cursor-pointer"
+                                                                className="inline-flex items-center justify-center gap-1 px-3 py-2 sm:px-2.5 sm:py-1.5 min-h-[44px] sm:min-h-0 rounded-lg bg-emerald-50 text-emerald-700 border border-emerald-200 text-xs font-semibold hover:bg-emerald-100 cursor-pointer"
                                                             >
                                                                 Waive Fee
                                                             </button>
@@ -3302,7 +3306,7 @@ export default function App() {
                                                             <button
                                                                 type="button"
                                                                 onClick={() => setReminderTarget({ round: selectedRound, member: m })}
-                                                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white text-slate-700 border border-slate-200 text-xs font-semibold hover:bg-slate-100 cursor-pointer"
+                                                                className="inline-flex items-center justify-center gap-1 px-3 py-2 sm:px-2.5 sm:py-1.5 min-h-[44px] sm:min-h-0 rounded-lg bg-white text-slate-700 border border-slate-200 text-xs font-semibold hover:bg-slate-100 cursor-pointer"
                                                             >
                                                                 Taglish Reminder
                                                             </button>
@@ -3312,23 +3316,23 @@ export default function App() {
                                                                 <button
                                                                     type="button"
                                                                     onClick={() => handleToggleHoldPayout(m)}
-                                                                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-rose-50 text-rose-700 border border-rose-200 text-xs font-semibold hover:bg-rose-100 cursor-pointer"
+                                                                    className="inline-flex items-center justify-center gap-1 px-3 py-2 sm:px-2.5 sm:py-1.5 min-h-[44px] sm:min-h-0 rounded-lg bg-rose-50 text-rose-700 border border-rose-200 text-xs font-semibold hover:bg-rose-100 cursor-pointer"
                                                                 >
                                                                     {m.payoutHeld ? 'Lift Hold' : 'Hold Payout'}
                                                                 </button>
                                                                 {confirmSwapMemberId === m.id ? (
-                                                                    <span className="inline-flex items-center gap-1">
+                                                                    <span className="inline-flex items-center gap-1.5">
                                                                         <button
                                                                             type="button"
                                                                             onClick={() => handleSwapToLast(m)}
-                                                                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-rose-600 text-white text-xs font-semibold hover:bg-rose-700 cursor-pointer"
+                                                                            className="inline-flex items-center justify-center gap-1 px-3 py-2 sm:px-2.5 sm:py-1.5 min-h-[44px] sm:min-h-0 rounded-lg bg-rose-600 text-white text-xs font-semibold hover:bg-rose-700 cursor-pointer"
                                                                         >
                                                                             Confirm Swap
                                                                         </button>
                                                                         <button
                                                                             type="button"
                                                                             onClick={() => setConfirmSwapMemberId(null)}
-                                                                            className="px-2 py-1.5 rounded-lg border border-slate-200 text-slate-700 text-xs font-semibold hover:bg-slate-50 cursor-pointer"
+                                                                            className="px-3 py-2 sm:px-2 sm:py-1.5 min-h-[44px] sm:min-h-0 rounded-lg border border-slate-200 text-slate-700 text-xs font-semibold hover:bg-slate-50 cursor-pointer"
                                                                         >
                                                                             Cancel
                                                                         </button>
@@ -3337,7 +3341,7 @@ export default function App() {
                                                                     <button
                                                                         type="button"
                                                                         onClick={() => setConfirmSwapMemberId(m.id)}
-                                                                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-100 text-slate-700 text-xs font-semibold hover:bg-slate-200 cursor-pointer"
+                                                                        className="inline-flex items-center justify-center gap-1 px-3 py-2 sm:px-2.5 sm:py-1.5 min-h-[44px] sm:min-h-0 rounded-lg bg-slate-100 text-slate-700 text-xs font-semibold hover:bg-slate-200 cursor-pointer"
                                                                     >
                                                                         Swap to Last
                                                                     </button>
@@ -3348,7 +3352,7 @@ export default function App() {
                                                             <button
                                                                 type="button"
                                                                 onClick={() => setStatementMember(m)}
-                                                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-900 text-white text-xs font-semibold hover:bg-slate-800 cursor-pointer"
+                                                                className="inline-flex items-center justify-center gap-1 px-3 py-2 sm:px-2.5 sm:py-1.5 min-h-[44px] sm:min-h-0 rounded-lg bg-slate-900 text-white text-xs font-semibold hover:bg-slate-800 cursor-pointer"
                                                             >
                                                                 Export Statement (PDF)
                                                             </button>
@@ -3373,7 +3377,7 @@ export default function App() {
                                 <button
                                     type="button"
                                     onClick={() => setActiveTab('draw')}
-                                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-700 cursor-pointer"
+                                    className="inline-flex items-center justify-center gap-1.5 px-4 py-2 min-h-[44px] sm:min-h-0 rounded-xl bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-700 cursor-pointer"
                                 >
                                     Go to Draw &amp; Setup
                                 </button>
@@ -3404,9 +3408,9 @@ export default function App() {
 
                             {/* Member Selector (locked when opened via personal ?m= link) & Mask Names */}
                             <div className="bg-white rounded-2xl border border-slate-200 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-sm">
-                                <div className="flex items-center gap-2">
+                                <div className="flex items-center gap-2 min-w-0 w-full sm:w-auto sm:flex-1">
                                     {isParticipantMode && urlMemberId ? (
-                                        <span className="text-sm font-semibold text-slate-800">
+                                        <span className="text-sm font-semibold text-slate-800 break-words">
                                             Viewing as <span className="text-emerald-700">{previewMember.name}</span> (Slot #{previewMember.slot})
                                         </span>
                                     ) : (
@@ -3417,7 +3421,7 @@ export default function App() {
                                                 setPreviewMemberId(e.target.value);
                                                 setConfirmChecked(false);
                                             }}
-                                            className="px-3 py-2 rounded-xl border border-slate-300 bg-slate-50 text-sm font-medium text-slate-900 cursor-pointer"
+                                            className="w-full sm:w-auto max-w-full min-w-0 min-h-[44px] sm:min-h-0 px-3 py-2 rounded-xl border border-slate-300 bg-slate-50 text-base sm:text-sm font-medium text-slate-900 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/50"
                                         >
                                             {orderedMembers.map((m) => (
                                                 <option key={m.id} value={m.id}>
@@ -3429,8 +3433,9 @@ export default function App() {
                                 </div>
                                 <button
                                     type="button"
+                                    aria-pressed={maskNames}
                                     onClick={() => setMaskNames((v) => !v)}
-                                    className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-slate-100 text-slate-700 text-xs font-semibold hover:bg-slate-200 cursor-pointer"
+                                    className="shrink-0 inline-flex items-center justify-center gap-1.5 px-3 py-2 min-h-[44px] sm:min-h-0 rounded-xl bg-slate-100 text-slate-700 text-xs font-semibold hover:bg-slate-200 cursor-pointer"
                                 >
                                     {maskNames ? <Eye className="w-4 h-4" /> : <EyeOff className="w-4 h-4" />}
                                     {maskNames ? 'Show Full Names' : 'Mask Names'}
@@ -3456,7 +3461,7 @@ export default function App() {
                                             setRoomRole('viewer');
                                             setActiveTab('live');
                                         }}
-                                        className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-500 cursor-pointer shrink-0"
+                                        className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 min-h-[44px] sm:min-h-0 rounded-xl bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-500 cursor-pointer shrink-0"
                                     >
                                         <Play className="w-3.5 h-3.5" />
                                         Watch / Replay Draw
@@ -3471,7 +3476,7 @@ export default function App() {
                                                 type="checkbox"
                                                 checked={confirmChecked}
                                                 onChange={(e) => setConfirmChecked(e.target.checked)}
-                                                className="mt-0.5 rounded border-amber-400 text-emerald-600 focus:ring-emerald-500"
+                                                className="mt-0.5 w-4 h-4 shrink-0 rounded border-amber-400 text-emerald-600 focus-visible:ring-2 focus-visible:ring-emerald-500"
                                             />
                                             <span>
                                                 I confirm my assigned payout slot (#{previewMember.slot}) and agree to the group rules (including optional capped late fee up to {state.rules.capPercent || 15}% going to {state.rules.destination}).
@@ -3481,7 +3486,7 @@ export default function App() {
                                             type="button"
                                             disabled={!confirmChecked || isConfirmingSlot}
                                             onClick={() => handleConfirmMember(previewMember.id)}
-                                            className="w-full py-2.5 rounded-xl bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-700 disabled:opacity-40 cursor-pointer"
+                                            className="w-full py-2.5 min-h-[44px] sm:min-h-0 rounded-xl bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-700 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
                                         >
                                             I Confirm My Slot & Rules
                                         </button>
@@ -3494,19 +3499,19 @@ export default function App() {
                                         <Calendar className="w-3.5 h-3.5" />
                                         Live Rotation Calendar
                                     </h3>
-                                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+                                    <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2.5">
                                         {orderedMembers.map((m) => {
                                             const myRoundPayment = getPayment(m.slot, previewMember.id);
                                             return (
-                                                <div key={m.id} className="p-3 rounded-xl bg-slate-50 border border-slate-100 text-xs">
-                                                    <div className="flex items-center justify-between gap-1">
+                                                <div key={m.id} className="p-3 rounded-xl bg-slate-50 border border-slate-100 text-xs min-w-0">
+                                                    <div className="flex flex-wrap items-center justify-between gap-1">
                                                         <span className="font-bold text-slate-900">Round {m.slot}</span>
                                                         <StatusBadge status={myRoundPayment.status} />
                                                     </div>
                                                     <div className="font-medium text-slate-700 truncate mt-1.5">
                                                         Pot: {maskNames ? maskName(m.name, m.slot) : m.name}
                                                     </div>
-                                                    <div className="flex items-center justify-between text-[11px] text-slate-500 mt-0.5">
+                                                    <div className="flex flex-wrap items-center justify-between gap-1 text-[11px] text-slate-500 mt-0.5">
                                                         <span>{getRoundDate(state.startDate, state.schedule, m.slot - 1)}</span>
                                                         <span className={m.payoutReceived ? 'text-emerald-600 font-semibold' : m.payoutHeld ? 'text-rose-600 font-semibold' : ''}>
                                                             {m.payoutReceived ? 'Released' : m.payoutHeld ? 'Held' : ''}
@@ -3529,15 +3534,15 @@ export default function App() {
                                             <div className="font-semibold text-slate-900">{state.organizerName || 'Not set (configure in Settings)'}</div>
                                         </div>
                                         <div className="p-3 rounded-xl bg-slate-50 border border-slate-100 flex items-center justify-between gap-2">
-                                            <div>
+                                            <div className="min-w-0">
                                                 <div className="text-xs text-slate-500">GCash Number</div>
-                                                <div className="font-semibold text-slate-900 tabular-nums">{state.gcashNumber || 'Not set'}</div>
+                                                <div className="font-semibold text-slate-900 tabular-nums break-all">{state.gcashNumber || 'Not set'}</div>
                                             </div>
                                             {state.gcashNumber && (
                                                 <button
                                                     type="button"
                                                     onClick={() => copyText(state.gcashNumber.replace(/\s+/g, ''), 'gcash')}
-                                                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white border border-slate-200 text-xs font-medium text-slate-700 hover:bg-slate-100 cursor-pointer"
+                                                    className="shrink-0 inline-flex items-center justify-center gap-1 px-2.5 py-1.5 min-h-[44px] min-w-[44px] sm:min-h-0 sm:min-w-0 rounded-lg bg-white border border-slate-200 text-xs font-medium text-slate-700 hover:bg-slate-100 cursor-pointer"
                                                 >
                                                     {copiedKey === 'gcash' ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
                                                     {copiedKey === 'gcash' ? 'Copied' : 'Copy'}
@@ -3546,14 +3551,14 @@ export default function App() {
                                         </div>
                                         {state.mayaNumber && (
                                             <div className="p-3 rounded-xl bg-slate-50 border border-slate-100 flex items-center justify-between gap-2">
-                                                <div>
+                                                <div className="min-w-0">
                                                     <div className="text-xs text-slate-500">Maya Number</div>
-                                                    <div className="font-semibold text-slate-900 tabular-nums">{state.mayaNumber}</div>
+                                                    <div className="font-semibold text-slate-900 tabular-nums break-all">{state.mayaNumber}</div>
                                                 </div>
                                                 <button
                                                     type="button"
                                                     onClick={() => copyText(state.mayaNumber.replace(/\s+/g, ''), 'maya')}
-                                                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white border border-slate-200 text-xs font-medium text-slate-700 hover:bg-slate-100 cursor-pointer"
+                                                    className="shrink-0 inline-flex items-center justify-center gap-1 px-2.5 py-1.5 min-h-[44px] min-w-[44px] sm:min-h-0 sm:min-w-0 rounded-lg bg-white border border-slate-200 text-xs font-medium text-slate-700 hover:bg-slate-100 cursor-pointer"
                                                 >
                                                     {copiedKey === 'maya' ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
                                                     {copiedKey === 'maya' ? 'Copied' : 'Copy'}
@@ -3566,12 +3571,12 @@ export default function App() {
                                 <form onSubmit={handleMemberSubmitProof} className="pt-4 border-t border-slate-100 space-y-3">
                                     <h3 className="text-sm font-bold text-slate-900">Submit Payment Reference</h3>
                                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                                        <label className="block">
+                                        <label className="block min-w-0">
                                             <span className="text-xs font-medium text-slate-600">Select Round</span>
                                             <select
                                                 value={payRound}
                                                 onChange={(e) => setPayRound(Number(e.target.value))}
-                                                className="mt-1 w-full px-3 py-2 rounded-xl border border-slate-300 bg-white text-sm"
+                                                className="mt-1 w-full min-w-0 min-h-[44px] sm:min-h-0 px-3 py-2 rounded-xl border border-slate-300 bg-white text-base sm:text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/50"
                                             >
                                                 {rounds.map((r) => (
                                                     <option key={r} value={r}>
@@ -3614,11 +3619,10 @@ export default function App() {
                                     <button
                                         type="submit"
                                         disabled={isSubmittingProof}
-                                        className="w-full inline-flex items-center justify-center gap-2 py-2.5 rounded-xl bg-emerald-600 text-white text-sm font-semibold hover:bg-emerald-700 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+                                        className="w-full inline-flex items-center justify-center gap-2 py-2.5 min-h-[44px] sm:min-h-0 rounded-xl bg-emerald-600 text-white text-sm font-semibold hover:bg-emerald-700 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
                                     >
-                                        <Send className="w-4 h-4" />
+                                        <Send className="w-4 h-4 shrink-0" />
                                         {isSubmittingProof ? 'Submitting...' : 'Submit Payment Reference'}
-                                        <ArrowRight className="w-4 h-4" />
                                     </button>
                                 </form>
                             </div>
@@ -3645,16 +3649,16 @@ export default function App() {
                     return (
                         <div className="space-y-4">
                             <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 text-sm space-y-2">
-                                <div className="flex justify-between">
-                                    <span className="text-slate-500">Round</span>
+                                <div className="flex justify-between gap-3">
+                                    <span className="text-slate-500 shrink-0">Round</span>
                                     <span className="font-semibold">Round {reviewTarget.round}</span>
                                 </div>
-                                <div className="flex justify-between">
-                                    <span className="text-slate-500">Reference No.</span>
-                                    <span className="font-mono font-semibold text-emerald-700">{p.refNumber}</span>
+                                <div className="flex justify-between gap-3">
+                                    <span className="text-slate-500 shrink-0">Reference No.</span>
+                                    <span className="font-mono font-semibold text-emerald-700 break-all text-right">{p.refNumber}</span>
                                 </div>
-                                <div className="flex justify-between">
-                                    <span className="text-slate-500">Amount</span>
+                                <div className="flex justify-between gap-3">
+                                    <span className="text-slate-500 shrink-0">Amount</span>
                                     <span className="font-bold tabular-nums">{formatPHP(p.amount)}</span>
                                 </div>
                             </div>
@@ -3665,18 +3669,18 @@ export default function App() {
                                     className="w-full max-h-56 object-contain rounded-xl border border-slate-200"
                                 />
                             )}
-                            <div className="grid grid-cols-2 gap-3">
+                            <div className="flex flex-col-reverse sm:grid sm:grid-cols-2 gap-2.5 sm:gap-3">
                                 <button
                                     type="button"
                                     onClick={() => handleReviewDecision(false)}
-                                    className="py-2.5 rounded-xl bg-rose-50 text-rose-700 border border-rose-200 text-sm font-semibold hover:bg-rose-100 cursor-pointer"
+                                    className="px-4 py-2.5 min-h-[44px] sm:min-h-0 rounded-xl bg-rose-50 text-rose-700 border border-rose-200 text-sm font-semibold hover:bg-rose-100 cursor-pointer"
                                 >
                                     Reject
                                 </button>
                                 <button
                                     type="button"
                                     onClick={() => handleReviewDecision(true)}
-                                    className="py-2.5 rounded-xl bg-emerald-600 text-white text-sm font-semibold hover:bg-emerald-700 cursor-pointer"
+                                    className="px-4 py-2.5 min-h-[44px] sm:min-h-0 rounded-xl bg-emerald-600 text-white text-sm font-semibold hover:bg-emerald-700 cursor-pointer"
                                 >
                                     Approve & Mark Paid
                                 </button>
@@ -3705,17 +3709,17 @@ export default function App() {
                         onChange={(e) => setWaiveReason(e.target.value)}
                         className="w-full px-3 py-2.5 rounded-xl border border-slate-300 text-base sm:text-sm placeholder:text-slate-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/50"
                     />
-                    <div className="flex justify-end gap-2">
+                    <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2">
                         <button
                             type="button"
                             onClick={() => setWaiveTarget(null)}
-                            className="px-4 py-2 rounded-xl border border-slate-200 text-sm font-medium text-slate-700 cursor-pointer"
+                            className="px-4 py-2 min-h-[44px] sm:min-h-0 rounded-xl border border-slate-200 text-sm font-medium text-slate-700 hover:bg-slate-50 cursor-pointer"
                         >
                             Cancel
                         </button>
                         <button
                             type="submit"
-                            className="px-4 py-2 rounded-xl bg-emerald-600 text-white text-sm font-semibold hover:bg-emerald-700 cursor-pointer"
+                            className="px-4 py-2 min-h-[44px] sm:min-h-0 rounded-xl bg-emerald-600 text-white text-sm font-semibold hover:bg-emerald-700 cursor-pointer"
                         >
                             Confirm Waiver
                         </button>
@@ -3731,21 +3735,21 @@ export default function App() {
             >
                 {reminderTarget && (
                     <div className="space-y-4">
-                        <pre className="whitespace-pre-wrap font-sans text-sm leading-relaxed text-slate-800 bg-slate-50 border border-slate-200 rounded-xl p-4">
+                        <pre className="whitespace-pre-wrap break-words [overflow-wrap:anywhere] max-w-full overflow-x-auto font-sans text-sm leading-relaxed text-slate-800 bg-slate-50 border border-slate-200 rounded-xl p-3.5 sm:p-4">
                             {buildTaglishReminder(reminderTarget.round, reminderTarget.member)}
                         </pre>
-                        <div className="flex justify-end gap-2">
+                        <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2">
                             <button
                                 type="button"
                                 onClick={() => setReminderTarget(null)}
-                                className="px-4 py-2 rounded-xl border border-slate-200 text-sm font-medium text-slate-700 cursor-pointer"
+                                className="px-4 py-2 min-h-[44px] sm:min-h-0 rounded-xl border border-slate-200 text-sm font-medium text-slate-700 hover:bg-slate-50 cursor-pointer"
                             >
                                 Close
                             </button>
                             <button
                                 type="button"
                                 onClick={() => copyText(buildTaglishReminder(reminderTarget.round, reminderTarget.member), 'rem')}
-                                className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-emerald-600 text-white text-sm font-semibold hover:bg-emerald-700 cursor-pointer"
+                                className="inline-flex items-center justify-center gap-2 px-4 py-2 min-h-[44px] sm:min-h-0 rounded-xl bg-emerald-600 text-white text-sm font-semibold hover:bg-emerald-700 cursor-pointer"
                             >
                                 {copiedKey === 'rem' ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
                                 {copiedKey === 'rem' ? 'Copied!' : 'Copy Message'}
@@ -3777,14 +3781,14 @@ export default function App() {
 
                     return (
                         <div className="space-y-4 text-sm">
-                            <div className="p-5 rounded-xl border border-slate-200 bg-white space-y-4">
-                                <div className="border-b border-dashed border-slate-300 pb-3 flex justify-between items-start gap-4">
-                                    <div>
+                            <div className="p-3.5 sm:p-5 rounded-xl border border-slate-200 bg-white space-y-4">
+                                <div className="border-b border-dashed border-slate-300 pb-3 flex flex-col sm:flex-row justify-between items-start gap-2 sm:gap-4">
+                                    <div className="min-w-0">
                                         <div className="text-xs font-semibold text-emerald-700">STATEMENT OF ACCOUNT</div>
-                                        <h4 className="text-lg font-bold text-slate-900">{displayGroupName}</h4>
+                                        <h4 className="text-lg font-bold text-slate-900 break-words">{displayGroupName}</h4>
                                         <div className="text-xs text-slate-500">Seed: {state.draw.seed || '—'}</div>
                                     </div>
-                                    <div className="text-right text-xs text-slate-500">
+                                    <div className="sm:text-right text-xs text-slate-500">
                                         <div>
                                             Member: <span className="font-semibold text-slate-900">{statementMember.name}</span>
                                         </div>
@@ -3797,18 +3801,18 @@ export default function App() {
                                     ) : (
                                         overdueItems.map((item) => (
                                             <div key={item.round} className="space-y-1 pb-2 border-b border-slate-100 last:border-b-0">
-                                                <div className="flex justify-between">
-                                                    <span className="text-slate-600">
+                                                <div className="flex justify-between gap-3">
+                                                    <span className="text-slate-600 min-w-0">
                                                         Missed Contribution (Round {item.round} — {getRoundDate(state.startDate, state.schedule, item.round - 1)})
                                                     </span>
-                                                    <span className="font-semibold tabular-nums">{formatPHP(item.principal)}</span>
+                                                    <span className="font-semibold tabular-nums shrink-0">{formatPHP(item.principal)}</span>
                                                 </div>
                                                 {item.fee > 0 ? (
-                                                    <div className="flex justify-between text-xs">
-                                                        <span className="text-slate-500">
+                                                    <div className="flex justify-between gap-3 text-xs">
+                                                        <span className="text-slate-500 min-w-0">
                                                             Capped Late Fee (Max {state.rules.capPercent || 15}% → {state.rules.destination})
                                                         </span>
-                                                        <span className="font-semibold tabular-nums text-amber-700">{formatPHP(item.fee)}</span>
+                                                        <span className="font-semibold tabular-nums text-amber-700 shrink-0">{formatPHP(item.fee)}</span>
                                                     </div>
                                                 ) : item.payment.waived ? (
                                                     <div className="text-xs text-emerald-700">Late fee waived ({item.payment.waiveReason || 'Approved'})</div>
@@ -3824,18 +3828,18 @@ export default function App() {
                                     </div>
                                 </div>
                             </div>
-                            <div className="flex justify-end gap-2 no-print">
+                            <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2 no-print">
                                 <button
                                     type="button"
                                     onClick={() => setStatementMember(null)}
-                                    className="px-4 py-2 rounded-xl border border-slate-200 text-sm font-medium text-slate-700 cursor-pointer"
+                                    className="px-4 py-2 min-h-[44px] sm:min-h-0 rounded-xl border border-slate-200 text-sm font-medium text-slate-700 hover:bg-slate-50 cursor-pointer"
                                 >
                                     Close
                                 </button>
                                 <button
                                     type="button"
                                     onClick={() => window.print()}
-                                    className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-slate-900 text-white text-sm font-semibold hover:bg-slate-800 cursor-pointer"
+                                    className="inline-flex items-center justify-center gap-2 px-4 py-2 min-h-[44px] sm:min-h-0 rounded-xl bg-slate-900 text-white text-sm font-semibold hover:bg-slate-800 cursor-pointer"
                                 >
                                     <FileText className="w-4 h-4" />
                                     Print / Save PDF
@@ -3866,25 +3870,25 @@ export default function App() {
                             className="mt-1 w-full px-3 py-2 rounded-xl border border-slate-300 text-base sm:text-sm placeholder:text-slate-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/50"
                         />
                     </label>
-                    <div className="grid grid-cols-2 gap-3">
-                        <label className="block">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <label className="block min-w-0">
                             <span className="text-xs font-medium text-slate-600">GCash Number</span>
                             <input
                                 type="text"
                                 placeholder="09XX XXX XXXX"
                                 value={state.gcashNumber}
                                 onChange={(e) => setState({ ...state, gcashNumber: e.target.value })}
-                                className="mt-1 w-full px-3 py-2 rounded-xl border border-slate-300 text-base sm:text-sm tabular-nums placeholder:text-slate-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/50"
+                                className="mt-1 w-full min-w-0 px-3 py-2 rounded-xl border border-slate-300 text-base sm:text-sm tabular-nums placeholder:text-slate-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/50"
                             />
                         </label>
-                        <label className="block">
+                        <label className="block min-w-0">
                             <span className="text-xs font-medium text-slate-600">Maya Number</span>
                             <input
                                 type="text"
                                 placeholder="09XX XXX XXXX"
                                 value={state.mayaNumber}
                                 onChange={(e) => setState({ ...state, mayaNumber: e.target.value })}
-                                className="mt-1 w-full px-3 py-2 rounded-xl border border-slate-300 text-base sm:text-sm tabular-nums placeholder:text-slate-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/50"
+                                className="mt-1 w-full min-w-0 px-3 py-2 rounded-xl border border-slate-300 text-base sm:text-sm tabular-nums placeholder:text-slate-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/50"
                             />
                         </label>
                     </div>
@@ -3906,7 +3910,7 @@ export default function App() {
                                             return { ...prev, rules: nextRules };
                                         })
                                     }
-                                    className="text-[11px] font-semibold text-rose-600 hover:underline cursor-pointer shrink-0"
+                                    className="inline-flex items-center px-2 py-2 sm:py-0 min-h-[44px] sm:min-h-0 text-[11px] font-semibold text-rose-600 hover:underline cursor-pointer shrink-0"
                                 >
                                     Remove
                                 </button>
@@ -3917,7 +3921,7 @@ export default function App() {
                                 <img
                                     src={state.rules.paymentQrUrl}
                                     alt="Uploaded organizer payment QR"
-                                    className="w-16 h-16 object-contain rounded-lg border border-slate-200 bg-white p-1"
+                                    className="w-16 h-16 shrink-0 object-contain rounded-lg border border-slate-200 bg-white p-1"
                                 />
                             )}
                             <input
@@ -3925,15 +3929,15 @@ export default function App() {
                                 aria-label="Upload GCash or Maya QR code image"
                                 accept="image/png,image/jpeg,image/webp"
                                 onChange={(e) => handlePaymentQrUpload(e.target.files?.[0])}
-                                className="block w-full text-xs text-slate-500 file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-semibold file:bg-white file:border file:border-slate-200 file:text-slate-700 hover:file:bg-slate-100 cursor-pointer"
+                                className="block w-full min-w-0 text-xs text-slate-500 file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-semibold file:bg-white file:border file:border-slate-200 file:text-slate-700 hover:file:bg-slate-100 cursor-pointer"
                             />
                         </div>
                     </div>
                     <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
-                        <div className="flex items-center justify-between gap-2">
-                            <div>
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div className="min-w-0">
                                 <div className="text-xs font-semibold text-slate-900">Cloud Sync</div>
-                                <div className="text-[11px] text-slate-500">
+                                <div className="text-[11px] text-slate-500 break-words">
                                     {cloudMeta?.groupId
                                         ? `Group ID: ${cloudMeta.groupId} (${cloudStatus})`
                                         : 'Saved locally until uploaded (auto-uploads once you add a group name & 2+ members).'}
@@ -3944,7 +3948,7 @@ export default function App() {
                                     type="button"
                                     onClick={() => handleUploadToCloud({ silent: false })}
                                     disabled={cloudStatus === 'syncing'}
-                                    className="px-3 py-1.5 rounded-lg bg-slate-900 text-white text-xs font-semibold hover:bg-slate-800 disabled:opacity-50 cursor-pointer shrink-0"
+                                    className="px-3 py-2 sm:py-1.5 min-h-[44px] sm:min-h-0 rounded-lg bg-slate-900 text-white text-xs font-semibold hover:bg-slate-800 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer shrink-0"
                                 >
                                     {cloudStatus === 'syncing' ? 'Uploading...' : 'Upload to Cloud'}
                                 </button>
@@ -3953,7 +3957,7 @@ export default function App() {
 
                         {cloudMeta?.groupId ? (
                             <div className="pt-2.5 border-t border-slate-200 space-y-2">
-                                <div className="flex items-center justify-between gap-2">
+                                <div className="flex flex-wrap items-center justify-between gap-2">
                                     <span className="text-xs font-semibold text-slate-800">Organizer Recovery PIN / Passphrase</span>
                                     <span
                                         className={`px-2 py-0.5 rounded-full text-[10px] font-semibold border ${hasRecoveryPin
@@ -3967,7 +3971,7 @@ export default function App() {
                                 <p className="text-[11px] text-slate-500">
                                     Set a PIN or passphrase to unlock Organizer controls for this group on your phone or another browser.
                                 </p>
-                                <form onSubmit={handleSaveRecoveryPin} className="flex gap-2">
+                                <form onSubmit={handleSaveRecoveryPin} className="flex flex-col sm:flex-row gap-2">
                                     <input
                                         type="password"
                                         aria-label="Organizer recovery PIN or passphrase"
@@ -3976,12 +3980,12 @@ export default function App() {
                                         placeholder="6+ char PIN or passphrase"
                                         value={recoveryPinInput}
                                         onChange={(e) => setRecoveryPinInput(e.target.value)}
-                                        className="flex-1 px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-base sm:text-xs placeholder:text-slate-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/50"
+                                        className="flex-1 min-w-0 px-2.5 py-2 sm:py-1.5 rounded-lg border border-slate-300 bg-white text-base sm:text-xs placeholder:text-slate-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/50"
                                     />
                                     <button
                                         type="submit"
                                         disabled={savingRecoveryPin || recoveryPinInput.trim().length < 6}
-                                        className="px-3 py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-700 disabled:opacity-50 cursor-pointer shrink-0"
+                                        className="px-3 py-2 sm:py-1.5 min-h-[44px] sm:min-h-0 rounded-lg bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-700 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer shrink-0"
                                     >
                                         {savingRecoveryPin ? 'Saving...' : hasRecoveryPin ? 'Update PIN' : 'Save PIN'}
                                     </button>
@@ -3990,7 +3994,7 @@ export default function App() {
                                     <button
                                         type="button"
                                         onClick={() => copyText(joinLink, 'host-link')}
-                                        className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700 hover:underline cursor-pointer"
+                                        className="inline-flex items-center gap-1 py-2 sm:py-0 min-h-[44px] sm:min-h-0 text-[11px] font-semibold text-emerald-700 hover:underline cursor-pointer"
                                     >
                                         {copiedKey === 'host-link' ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
                                         {copiedKey === 'host-link' ? 'Group link copied!' : 'Copy group link for another device'}
@@ -3999,7 +4003,7 @@ export default function App() {
                                         type="button"
                                         disabled={rotatingSession}
                                         onClick={handleRotateOrganizerSession}
-                                        className="text-[11px] font-semibold text-slate-600 hover:text-rose-600 hover:underline disabled:opacity-50 cursor-pointer"
+                                        className="inline-flex items-center py-2 sm:py-0 min-h-[44px] sm:min-h-0 text-[11px] font-semibold text-slate-600 hover:text-rose-600 hover:underline disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
                                     >
                                         {rotatingSession ? 'Signing out...' : 'Sign out other devices'}
                                     </button>
@@ -4008,14 +4012,14 @@ export default function App() {
                         ) : (
                             <form onSubmit={(e) => handleUnlockOrganizer(e, unlockGroupIdInput)} className="pt-2.5 border-t border-slate-200 space-y-2">
                                 <div className="text-xs font-semibold text-slate-800">Recover Existing Group on This Device</div>
-                                <div className="grid grid-cols-2 gap-2">
+                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                                     <input
                                         type="text"
                                         aria-label="Group ID"
                                         placeholder="Group ID"
                                         value={unlockGroupIdInput}
                                         onChange={(e) => setUnlockGroupIdInput(e.target.value)}
-                                        className="px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-base sm:text-xs placeholder:text-slate-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/50"
+                                        className="w-full min-w-0 px-2.5 py-2 sm:py-1.5 rounded-lg border border-slate-300 bg-white text-base sm:text-xs placeholder:text-slate-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/50"
                                     />
                                     <input
                                         type="password"
@@ -4023,34 +4027,34 @@ export default function App() {
                                         placeholder="Recovery PIN"
                                         value={unlockPinInput}
                                         onChange={(e) => setUnlockPinInput(e.target.value)}
-                                        className="px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-base sm:text-xs placeholder:text-slate-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/50"
+                                        className="w-full min-w-0 px-2.5 py-2 sm:py-1.5 rounded-lg border border-slate-300 bg-white text-base sm:text-xs placeholder:text-slate-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/50"
                                     />
                                 </div>
                                 {unlockError && <p className="text-[11px] text-rose-600 font-medium">{unlockError}</p>}
                                 <button
                                     type="submit"
                                     disabled={unlocking || !unlockGroupIdInput.trim() || unlockPinInput.trim().length < 6}
-                                    className="w-full py-1.5 rounded-lg bg-slate-800 text-white text-xs font-semibold hover:bg-slate-900 disabled:opacity-50 cursor-pointer"
+                                    className="w-full py-2 sm:py-1.5 min-h-[44px] sm:min-h-0 rounded-lg bg-slate-800 text-white text-xs font-semibold hover:bg-slate-900 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
                                 >
                                     {unlocking ? 'Unlocking...' : 'Unlock Organizer Controls'}
                                 </button>
                             </form>
                         )}
                     </div>
-                    <div className="pt-3 border-t border-slate-100 flex items-center justify-between gap-2">
+                    <div className="pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2">
                         {confirmReset ? (
-                            <div className="flex items-center gap-2">
+                            <div className="flex flex-wrap items-center gap-2">
                                 <button
                                     type="button"
                                     onClick={handleResetData}
-                                    className="px-3 py-1.5 rounded-lg bg-rose-600 text-white text-xs font-semibold hover:bg-rose-700 cursor-pointer"
+                                    className="px-3 py-2 sm:py-1.5 min-h-[44px] sm:min-h-0 rounded-lg bg-rose-600 text-white text-xs font-semibold hover:bg-rose-700 cursor-pointer"
                                 >
                                     Confirm Clear All
                                 </button>
                                 <button
                                     type="button"
                                     onClick={() => setConfirmReset(false)}
-                                    className="px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs font-medium text-slate-600 hover:bg-slate-50 cursor-pointer"
+                                    className="px-3 py-2 sm:px-2.5 sm:py-1.5 min-h-[44px] sm:min-h-0 rounded-lg border border-slate-200 text-xs font-medium text-slate-600 hover:bg-slate-50 cursor-pointer"
                                 >
                                     Cancel
                                 </button>
@@ -4059,7 +4063,7 @@ export default function App() {
                             <button
                                 type="button"
                                 onClick={() => setConfirmReset(true)}
-                                className="inline-flex items-center gap-1.5 text-xs font-semibold text-rose-600 hover:underline cursor-pointer"
+                                className="inline-flex items-center gap-1.5 py-2 sm:py-0 min-h-[44px] sm:min-h-0 text-xs font-semibold text-rose-600 hover:underline cursor-pointer"
                             >
                                 <RotateCcw className="w-3.5 h-3.5" />
                                 Clear All Data
@@ -4071,7 +4075,7 @@ export default function App() {
                                 setShowSettingsModal(false);
                                 setConfirmReset(false);
                             }}
-                            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-700 cursor-pointer"
+                            className="inline-flex items-center justify-center gap-1.5 px-4 py-2 min-h-[44px] sm:min-h-0 rounded-xl bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-700 cursor-pointer"
                         >
                             <Check className="w-3.5 h-3.5" />
                             Done
@@ -4113,7 +4117,7 @@ export default function App() {
                                 />
                             </label>
                             {unlockError && <p className="text-xs font-medium text-rose-600">{unlockError}</p>}
-                            <div className="flex justify-end gap-2">
+                            <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2">
                                 <button
                                     type="button"
                                     onClick={() => {
@@ -4121,14 +4125,14 @@ export default function App() {
                                         setUnlockError('');
                                         setUnlockPinInput('');
                                     }}
-                                    className="px-4 py-2 rounded-xl border border-slate-200 text-sm font-medium text-slate-700 hover:bg-slate-50 transition-colors cursor-pointer"
+                                    className="w-full sm:w-auto px-4 py-2 min-h-[44px] sm:min-h-0 rounded-xl border border-slate-200 text-sm font-medium text-slate-700 hover:bg-slate-50 transition-colors cursor-pointer"
                                 >
                                     Cancel
                                 </button>
                                 <button
                                     type="submit"
                                     disabled={unlocking || unlockPinInput.trim().length < 6}
-                                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-slate-900 text-white text-sm font-semibold hover:bg-slate-800 disabled:opacity-50 cursor-pointer"
+                                    className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-4 py-2 min-h-[44px] sm:min-h-0 rounded-xl bg-slate-900 text-white text-sm font-semibold hover:bg-slate-800 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
                                 >
                                     <Lock className="w-4 h-4" />
                                     {unlocking ? 'Unlocking...' : 'Unlock Organizer Controls'}
@@ -4144,7 +4148,7 @@ export default function App() {
                 <div
                     role="status"
                     aria-live="polite"
-                    className={`fixed bottom-4 left-4 right-4 sm:left-auto sm:right-5 sm:max-w-sm z-50 px-4 py-3 rounded-xl shadow-lg text-sm font-medium flex items-center gap-2 border no-print ${toast.tone === 'warn'
+                    className={`fixed bottom-[max(1rem,env(safe-area-inset-bottom))] left-4 right-4 sm:left-auto sm:right-5 sm:max-w-sm z-50 px-4 py-3 rounded-xl shadow-lg text-sm font-medium flex items-center gap-2 border no-print ${toast.tone === 'warn'
                         ? 'bg-amber-50 text-amber-900 border-amber-200'
                         : 'bg-slate-900 text-white border-slate-800'
                         }`}

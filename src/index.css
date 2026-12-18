@@ -5,6 +5,10 @@
   accent-color: #059669;
 }
 
+html, body {
+  overflow-x: clip;
+}
+
 ::selection {
   background-color: #d1fae5;
   color: #064e3b;
@@ -25,8 +29,23 @@
 }
 
 @media print {
-  .no-print {
+  .no-print, main {
     display: none !important;
+  }
+  [role="dialog"] {
+    position: static !important;
+    padding: 0 !important;
+  }
+  [role="dialog"] > div {
+    display: block !important;
+    max-height: none !important;
+    overflow: visible !important;
+    box-shadow: none !important;
+    border: none !important;
+  }
+  [role="dialog"] > div > div {
+    overflow: visible !important;
+    max-height: none !important;
   }
 }
 
