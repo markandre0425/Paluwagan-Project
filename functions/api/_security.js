@@ -148,39 +148,34 @@ async function ensureRateLimitTable(db) {
  */
 export async function checkRateLimit(db, bucketKey, maxRequests, windowMs) {
   const now = Date.now();
+  const nextResetAt = now + windowMs;
   await ensureRateLimitTable(db);
 
   const row = await db
-    .prepare('SELECT count, reset_at FROM api_rate_limits WHERE bucket_key = ?')
-    .bind(bucketKey)
+    .prepare(
+      `INSERT INTO api_rate_limits (bucket_key, count, reset_at)
+       VALUES (?, 1, ?)
+       ON CONFLICT(bucket_key) DO UPDATE SET
+         count = CASE WHEN reset_at <= ? THEN 1 ELSE count + 1 END,
+         reset_at = CASE WHEN reset_at <= ? THEN excluded.reset_at ELSE reset_at END
+       RETURNING count, reset_at`
+    )
+    .bind(bucketKey, nextResetAt, now, now)
     .first();
 
-  if (!row || row.reset_at <= now) {
-    const resetAt = now + windowMs;
-    await db
-      .prepare(
-        `INSERT INTO api_rate_limits (bucket_key, count, reset_at)
-         VALUES (?, 1, ?)
-         ON CONFLICT(bucket_key) DO UPDATE SET count = 1, reset_at = excluded.reset_at`
-      )
-      .bind(bucketKey, resetAt)
-      .run();
-    // Opportunistic cleanup of expired buckets to keep api_rate_limits bounded
+  if (row && row.count === 1) {
+    // Opportunistic cleanup of expired buckets when a new window starts
     await db.prepare('DELETE FROM api_rate_limits WHERE reset_at < ?').bind(now).run().catch(() => {});
-    return { allowed: true, remaining: maxRequests - 1, resetAt };
   }
 
-  if (row.count >= maxRequests) {
-    const retryAfterSec = Math.max(1, Math.ceil((row.reset_at - now) / 1000));
+  const count = Number(row?.count || 1);
+  const resetAt = Number(row?.reset_at || nextResetAt);
+  if (count > maxRequests) {
+    const retryAfterSec = Math.max(1, Math.ceil((resetAt - now) / 1000));
     return { allowed: false, retryAfterSec };
   }
 
-  await db
-    .prepare('UPDATE api_rate_limits SET count = count + 1 WHERE bucket_key = ?')
-    .bind(bucketKey)
-    .run();
-
-  return { allowed: true, remaining: maxRequests - row.count - 1, resetAt: row.reset_at };
+  return { allowed: true, remaining: Math.max(0, maxRequests - count), resetAt };
 }
 
 export async function getFailureLockout(db, bucketKey, maxFailures) {
@@ -198,27 +193,20 @@ export async function getFailureLockout(db, bucketKey, maxFailures) {
 
 export async function recordFailure(db, bucketKey, windowMs) {
   const now = Date.now();
+  const nextResetAt = now + windowMs;
   await ensureRateLimitTable(db);
   const row = await db
-    .prepare('SELECT count, reset_at FROM api_rate_limits WHERE bucket_key = ?')
-    .bind(bucketKey)
+    .prepare(
+      `INSERT INTO api_rate_limits (bucket_key, count, reset_at)
+       VALUES (?, 1, ?)
+       ON CONFLICT(bucket_key) DO UPDATE SET
+         count = CASE WHEN reset_at <= ? THEN 1 ELSE count + 1 END,
+         reset_at = CASE WHEN reset_at <= ? THEN excluded.reset_at ELSE reset_at END
+       RETURNING count`
+    )
+    .bind(bucketKey, nextResetAt, now, now)
     .first();
-  if (!row || row.reset_at <= now) {
-    await db
-      .prepare(
-        `INSERT INTO api_rate_limits (bucket_key, count, reset_at)
-         VALUES (?, 1, ?)
-         ON CONFLICT(bucket_key) DO UPDATE SET count = 1, reset_at = excluded.reset_at`
-      )
-      .bind(bucketKey, now + windowMs)
-      .run();
-    return 1;
-  }
-  await db
-    .prepare('UPDATE api_rate_limits SET count = count + 1 WHERE bucket_key = ?')
-    .bind(bucketKey)
-    .run();
-  return row.count + 1;
+  return Number(row?.count || 1);
 }
 
 export async function clearFailureLockout(db, bucketKey) {

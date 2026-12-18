@@ -54,7 +54,7 @@ export async function onRequestGet({ params, request, env }) {
   const [membersRes, paymentsRes, logsRes] = await env.DB.batch([
     env.DB.prepare('SELECT * FROM members WHERE group_id = ? ORDER BY slot_index ASC').bind(groupId),
     env.DB.prepare('SELECT * FROM payments WHERE group_id = ?').bind(groupId),
-    env.DB.prepare('SELECT * FROM audit_logs WHERE group_id = ?').bind(groupId),
+    env.DB.prepare('SELECT * FROM audit_logs WHERE group_id = ? ORDER BY id DESC').bind(groupId),
   ]);
 
   const rawMembers = membersRes.results || [];
@@ -100,7 +100,7 @@ export async function onRequestGet({ params, request, env }) {
   const auditLog = (logsRes.results || []).map((a) => ({
     id: a.id,
     time: a.logged_at,
-    text: a.text,
+    text: isOrganizer ? a.text : String(a.text || '').replace(/\(Ref:\s*[^)]+\)/g, '(Ref: hidden)'),
   }));
 
   let hasRecoveryPin = false;

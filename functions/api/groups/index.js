@@ -6,6 +6,7 @@ import {
   clampString,
   getClientKey,
   checkRateLimit,
+  sanitizeProofPreview,
 } from '../_security.js';
 
 const ALLOWED_SCHEDULES = new Set(['Daily', 'Weekly', '15th/30th Semi-Monthly', 'Monthly']);
@@ -47,6 +48,12 @@ export async function onRequestPost({ request, env }) {
   const now = new Date().toISOString();
   const contribution = Math.min(10_000_000, Math.max(0, Number(body.contribution || 0) || 0));
   const schedule = ALLOWED_SCHEDULES.has(body.schedule) ? body.schedule : '15th/30th Semi-Monthly';
+  const safeRules = body.rules && typeof body.rules === 'object' ? { ...body.rules } : {};
+  if (safeRules.paymentQrUrl) {
+    const cleanQr = sanitizeProofPreview(safeRules.paymentQrUrl, groupId);
+    if (cleanQr) safeRules.paymentQrUrl = cleanQr;
+    else delete safeRules.paymentQrUrl;
+  }
 
   await env.DB.prepare(
     `INSERT INTO groups (
@@ -64,7 +71,7 @@ export async function onRequestPost({ request, env }) {
       clampString(body.organizerName, 80),
       clampString(body.gcashNumber, 40),
       clampString(body.mayaNumber, 40),
-      JSON.stringify(body.rules || {}),
+      JSON.stringify(safeRules),
       JSON.stringify(body.draw || {}),
       JSON.stringify(body.liveRoom || {}),
       now

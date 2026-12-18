@@ -25,7 +25,11 @@ export async function onRequestPost({ params, request, env }) {
     return jsonResponse({ error: 'Invalid group ID.' }, 400);
   }
 
-  if (env.DB) {
+  if (!env.DB) {
+    return jsonResponse({ error: 'D1 database binding (DB) is not configured.' }, 503);
+  }
+
+  {
     const clientKey = await getClientKey(request);
     const rl = await checkRateLimit(env.DB, `receipt:${groupId}:${clientKey}`, 20, 10 * 60 * 1000);
     if (!rl.allowed) {
@@ -68,6 +72,11 @@ export async function onRequestPost({ params, request, env }) {
   const rawType = (request.headers.get('Content-Type') || 'image/jpeg').split(';')[0].trim().toLowerCase();
   if (!ALLOWED_IMAGE_TYPES.has(rawType)) {
     return jsonResponse({ error: 'Only PNG, JPEG, and WebP images are supported.' }, 400);
+  }
+
+  const declaredLen = Number(request.headers.get('Content-Length') || 0);
+  if (declaredLen > 5 * 1024 * 1024) {
+    return jsonResponse({ error: 'Receipt image must be under 5 MB.' }, 413);
   }
 
   const bytes = await request.arrayBuffer();

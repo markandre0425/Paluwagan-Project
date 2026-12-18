@@ -312,10 +312,14 @@ function StatusBadge({ status }) {
 function Modal({ open, onClose, title, children, maxWidth = 'max-w-lg' }) {
     const panelRef = useRef(null);
     const previousFocusRef = useRef(null);
+    const onCloseRef = useRef(onClose);
+    onCloseRef.current = onClose;
 
     useEffect(() => {
         if (!open) return;
         previousFocusRef.current = document.activeElement;
+        const prevOverflow = document.body.style.overflow;
+        document.body.style.overflow = 'hidden';
         const panel = panelRef.current;
         const getFocusable = () => {
             if (!panel) return [];
@@ -335,7 +339,7 @@ function Modal({ open, onClose, title, children, maxWidth = 'max-w-lg' }) {
         const handleKey = (e) => {
             if (e.key === 'Escape') {
                 e.preventDefault();
-                onClose();
+                onCloseRef.current();
                 return;
             }
             if (e.key === 'Tab') {
@@ -355,11 +359,12 @@ function Modal({ open, onClose, title, children, maxWidth = 'max-w-lg' }) {
         window.addEventListener('keydown', handleKey);
         return () => {
             window.removeEventListener('keydown', handleKey);
+            document.body.style.overflow = prevOverflow;
             if (previousFocusRef.current && typeof previousFocusRef.current.focus === 'function') {
                 previousFocusRef.current.focus();
             }
         };
-    }, [open, onClose]);
+    }, [open]);
 
     if (!open) return null;
     return (
@@ -387,7 +392,7 @@ function Modal({ open, onClose, title, children, maxWidth = 'max-w-lg' }) {
                         type="button"
                         onClick={onClose}
                         aria-label="Close modal"
-                        className="p-1.5 rounded-lg text-slate-500 hover:text-slate-800 hover:bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/50 cursor-pointer"
+                        className="p-2.5 sm:p-1.5 min-h-[44px] min-w-[44px] sm:min-h-0 sm:min-w-0 flex items-center justify-center rounded-lg text-slate-500 hover:text-slate-800 hover:bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/50 cursor-pointer"
                     >
                         <X className="w-5 h-5" />
                     </button>
@@ -434,7 +439,7 @@ function compressImageToDataUrl(file, { maxDim = 640, quality = 0.68 } = {}) {
                     ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
                     resolve(canvas.toDataURL('image/jpeg', quality));
                 } else {
-                    resolve(reader.result);
+                    reject(new Error('Could not process image file.'));
                 }
             };
             img.onerror = () => reject(new Error('Could not read image file.'));
@@ -829,15 +834,24 @@ function DuckRaceTrack({
 
 // --- MAIN APP ---
 export default function App() {
-    const [state, setState] = useState(loadSafeState);
+    const [state, setState] = useState(() => {
+        const gid = getGroupIdFromUrl();
+        if (gid && getCloudMeta()?.groupId !== gid) return createInitialState();
+        return loadSafeState();
+    });
     const [cloudMeta, setCloudMeta] = useState(getCloudMeta);
     const [cloudStatus, setCloudStatus] = useState(() => (getCloudMeta()?.groupId ? 'synced' : 'local')); // 'local' | 'syncing' | 'synced' | 'error'
-    const [urlGroupId] = useState(() => getGroupIdFromUrl());
+    const [urlGroupId, setUrlGroupId] = useState(() => getGroupIdFromUrl());
     const [isInitialCloudLoading, setIsInitialCloudLoading] = useState(() => Boolean(getGroupIdFromUrl()));
     const [cloudLoadError, setCloudLoadError] = useState('');
     const [confirmReset, setConfirmReset] = useState(false);
-    const [urlMemberId] = useState(() => getMemberIdFromUrl());
-    const [urlMemberToken] = useState(() => getMemberTokenFromUrl());
+    const [confirmLockOrder, setConfirmLockOrder] = useState(false);
+    const [confirmSwapMemberId, setConfirmSwapMemberId] = useState(null);
+    const [isConfirmingSlot, setIsConfirmingSlot] = useState(false);
+    const [isSubmittingProof, setIsSubmittingProof] = useState(false);
+    const [syncRetryNonce, setSyncRetryNonce] = useState(0);
+    const [urlMemberId, setUrlMemberId] = useState(() => getMemberIdFromUrl());
+    const [urlMemberToken, setUrlMemberToken] = useState(() => getMemberTokenFromUrl());
     const isParticipantMode = Boolean(
         urlGroupId && !(cloudMeta?.groupId === urlGroupId && cloudMeta?.organizerToken)
     );
@@ -888,6 +902,8 @@ export default function App() {
     const rafRef = useRef(null);
     const timersRef = useRef([]);
     const toastTimerRef = useRef(null);
+    const copiedTimerRef = useRef(null);
+    const receiptInputRef = useRef(null);
 
     const clearAnimations = useCallback(() => {
         if (rafRef.current) {
@@ -902,6 +918,7 @@ export default function App() {
         return () => {
             clearAnimations();
             if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+            if (copiedTimerRef.current) clearTimeout(copiedTimerRef.current);
         };
     }, [clearAnimations]);
 
@@ -911,9 +928,10 @@ export default function App() {
         return () => clearInterval(id);
     }, []);
 
-    // Persist to localStorage (warn once if quota exceeded)
+    // Persist to localStorage (organizer mode only; warn once if quota exceeded)
     const quotaWarnedRef = useRef(false);
     useEffect(() => {
+        if (isParticipantMode) return;
         try {
             localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
             quotaWarnedRef.current = false;
@@ -923,7 +941,7 @@ export default function App() {
                 setToast({ message: 'Browser storage full — recent changes may not persist.', tone: 'warn' });
             }
         }
-    }, [state]);
+    }, [state, isParticipantMode]);
 
     // Modals
     const [showSettingsModal, setShowSettingsModal] = useState(false);
@@ -971,8 +989,8 @@ export default function App() {
                 document.body.removeChild(ta);
             }
             setCopiedKey(key);
-            const t = setTimeout(() => setCopiedKey(null), 1800);
-            timersRef.current.push(t);
+            if (copiedTimerRef.current) clearTimeout(copiedTimerRef.current);
+            copiedTimerRef.current = setTimeout(() => setCopiedKey(null), 1800);
             showToast('Copied to clipboard');
         },
         [showToast]
@@ -992,7 +1010,7 @@ export default function App() {
     const maxFeeCap = Math.round((Number(state.contribution || 0) * Number(state.rules.capPercent || 15)) / 100);
     const confirmedCount = orderedMembers.filter((m) => m.confirmed).length;
     const countdownMs = Math.max(0, (state.liveRoom.scheduledAt || 0) - nowMs);
-    const activeGroupId = getGroupIdFromUrl() || cloudMeta?.groupId || null;
+    const activeGroupId = urlGroupId || cloudMeta?.groupId || null;
     const joinLink =
         typeof window !== 'undefined'
             ? activeGroupId
@@ -1009,6 +1027,7 @@ export default function App() {
     const skipNextAutoSyncRef = useRef(false);
     const dirtyRef = useRef(false);
     const syncInFlightRef = useRef(false);
+    const pendingSyncRef = useRef(false);
 
     const recordSyncedMedia = useCallback((syncedState) => {
         const nextMap = new Map();
@@ -1040,13 +1059,14 @@ export default function App() {
                 recordSyncedMedia(remote);
                 skipNextAutoSyncRef.current = true;
                 dirtyRef.current = false;
-                setState((prev) => ({
-                    ...prev,
+                const base = createInitialState();
+                setState({
+                    ...base,
                     ...remote,
-                    rules: { ...prev.rules, ...(remote.rules || {}) },
-                    draw: { ...prev.draw, ...(remote.draw || {}) },
-                    liveRoom: { ...prev.liveRoom, ...(remote.liveRoom || {}) },
-                }));
+                    rules: { ...base.rules, ...(remote.rules || {}) },
+                    draw: { ...base.draw, ...(remote.draw || {}) },
+                    liveRoom: { ...base.liveRoom, ...(remote.liveRoom || {}) },
+                });
                 setCloudLoadError('');
                 setCloudStatus('synced');
             } catch (err) {
@@ -1081,6 +1101,34 @@ export default function App() {
         return () => clearInterval(orgPollId);
     }, [urlGroupId, urlMemberId, cloudMeta?.groupId, isParticipantMode, refreshFromCloud]);
 
+    const resolveSyncConflict = useCallback(
+        async (groupId, orgToken) => {
+            const remote = await fetchCloudGroup(groupId, orgToken);
+            const merged = mergeRemoteIntoOrganizerState(stateRef.current, remote);
+            const remoteReceiptsMap = new Map();
+            for (const [paymentKey, entry] of Object.entries(remote.payments || {})) {
+                if (typeof entry?.proofPreview === 'string' && entry.proofPreview.startsWith('data:')) {
+                    remoteReceiptsMap.set(paymentKey, entry.proofPreview);
+                }
+            }
+            const remoteQrUrl =
+                typeof remote.rules?.paymentQrUrl === 'string' && remote.rules.paymentQrUrl.startsWith('data:')
+                    ? remote.rules.paymentQrUrl
+                    : null;
+            const mergedPayload = buildCompactSyncPayload(merged, remoteReceiptsMap, remoteQrUrl);
+            const retryRes = await syncCloudGroup(groupId, orgToken, mergedPayload, remote.updatedAt || '');
+            lastSyncedUpdatedAtRef.current = retryRes.updatedAt || remote.updatedAt || '';
+            recordSyncedMedia(merged);
+            skipNextAutoSyncRef.current = true;
+            dirtyRef.current = false;
+            setState(merged);
+            setCloudLoadError('');
+            setCloudStatus('synced');
+            showToast('Synced new member updates');
+        },
+        [recordSyncedMedia, showToast]
+    );
+
     // Debounced auto-sync to Cloudflare D1 with optimistic concurrency + 409 auto-merge
     useEffect(() => {
         if (isParticipantMode || !cloudMeta?.groupId || !cloudMeta?.organizerToken) return;
@@ -1090,8 +1138,12 @@ export default function App() {
         }
         dirtyRef.current = true;
         const timer = setTimeout(async () => {
-            if (syncInFlightRef.current) return;
+            if (syncInFlightRef.current) {
+                pendingSyncRef.current = true;
+                return;
+            }
             syncInFlightRef.current = true;
+            pendingSyncRef.current = false;
             setCloudStatus('syncing');
             const groupId = cloudMeta.groupId;
             const orgToken = cloudMeta.organizerToken;
@@ -1110,41 +1162,14 @@ export default function App() {
                 );
                 lastSyncedUpdatedAtRef.current = res.updatedAt || lastSyncedUpdatedAtRef.current;
                 recordSyncedMedia(snapshot);
-                dirtyRef.current = false;
+                if (stateRef.current === snapshot && !pendingSyncRef.current) {
+                    dirtyRef.current = false;
+                }
                 setCloudStatus('synced');
             } catch (err) {
                 if (err?.status === 409) {
                     try {
-                        const remote = await fetchCloudGroup(groupId, orgToken);
-                        const merged = mergeRemoteIntoOrganizerState(stateRef.current, remote);
-                        const remoteReceiptsMap = new Map();
-                        for (const [paymentKey, entry] of Object.entries(remote.payments || {})) {
-                            if (typeof entry?.proofPreview === 'string' && entry.proofPreview.startsWith('data:')) {
-                                remoteReceiptsMap.set(paymentKey, entry.proofPreview);
-                            }
-                        }
-                        const remoteQrUrl =
-                            typeof remote.rules?.paymentQrUrl === 'string' && remote.rules.paymentQrUrl.startsWith('data:')
-                                ? remote.rules.paymentQrUrl
-                                : null;
-                        const mergedPayload = buildCompactSyncPayload(
-                            merged,
-                            remoteReceiptsMap,
-                            remoteQrUrl
-                        );
-                        const retryRes = await syncCloudGroup(
-                            groupId,
-                            orgToken,
-                            mergedPayload,
-                            remote.updatedAt || ''
-                        );
-                        lastSyncedUpdatedAtRef.current = retryRes.updatedAt || remote.updatedAt || '';
-                        recordSyncedMedia(merged);
-                        skipNextAutoSyncRef.current = true;
-                        dirtyRef.current = false;
-                        setState(merged);
-                        setCloudStatus('synced');
-                        showToast('Synced new member updates');
+                        await resolveSyncConflict(groupId, orgToken);
                     } catch {
                         setCloudStatus('error');
                     }
@@ -1153,10 +1178,14 @@ export default function App() {
                 }
             } finally {
                 syncInFlightRef.current = false;
+                if (pendingSyncRef.current || stateRef.current !== snapshot) {
+                    pendingSyncRef.current = false;
+                    setSyncRetryNonce((n) => n + 1);
+                }
             }
         }, 650);
         return () => clearTimeout(timer);
-    }, [state, cloudMeta, isParticipantMode, recordSyncedMedia, showToast]);
+    }, [state, cloudMeta, isParticipantMode, syncRetryNonce, recordSyncedMedia, resolveSyncConflict]);
 
     const uploadInFlightRef = useRef(false);
     const autoUploadCooldownUntilRef = useRef(0);
@@ -1165,12 +1194,15 @@ export default function App() {
         if (uploadInFlightRef.current || cloudMeta?.groupId) return;
         uploadInFlightRef.current = true;
         setCloudStatus('syncing');
+        const snapshot = stateRef.current;
         try {
-            const meta = await createCloudGroup(state);
-            const syncRes = await syncCloudGroup(meta.groupId, meta.organizerToken, state);
+            const meta = await createCloudGroup(snapshot);
+            const syncRes = await syncCloudGroup(meta.groupId, meta.organizerToken, snapshot);
             lastSyncedUpdatedAtRef.current = syncRes.updatedAt || '';
-            recordSyncedMedia(state);
-            dirtyRef.current = false;
+            recordSyncedMedia(snapshot);
+            const unchanged = stateRef.current === snapshot;
+            skipNextAutoSyncRef.current = unchanged;
+            dirtyRef.current = !unchanged;
             saveCloudMeta(meta);
             setCloudMeta(meta);
             setCloudStatus('synced');
@@ -1188,7 +1220,7 @@ export default function App() {
         } finally {
             uploadInFlightRef.current = false;
         }
-    }, [cloudMeta?.groupId, state, recordSyncedMedia, showToast]);
+    }, [cloudMeta?.groupId, recordSyncedMedia, showToast]);
 
     const handleRetrySync = useCallback(async () => {
         if (!cloudMeta?.groupId || !cloudMeta?.organizerToken) {
@@ -1217,13 +1249,21 @@ export default function App() {
             setCloudLoadError('');
             setCloudStatus('synced');
             showToast('Synced to cloud');
-        } catch {
+        } catch (err) {
+            if (err?.status === 409) {
+                try {
+                    await resolveSyncConflict(cloudMeta.groupId, cloudMeta.organizerToken);
+                    return;
+                } catch {
+                    // Fall through to error toast
+                }
+            }
             setCloudStatus('error');
             showToast('Still unable to sync to cloud. Changes stay saved locally.', 'warn');
         } finally {
             syncInFlightRef.current = false;
         }
-    }, [cloudMeta, handleUploadToCloud, recordSyncedMedia, showToast]);
+    }, [cloudMeta, handleUploadToCloud, recordSyncedMedia, resolveSyncConflict, showToast]);
 
     // Auto-upload to cloud once organizer adds a group name + at least 2 members (single-flight + 15s failure cooldown)
     useEffect(() => {
@@ -1625,6 +1665,7 @@ export default function App() {
     };
 
     const handleConfirmMember = async (memberId) => {
+        if (isConfirmingSlot) return;
         const member = state.members.find((m) => m.id === memberId);
         if (!member || member.confirmed) return;
 
@@ -1633,6 +1674,7 @@ export default function App() {
                 showToast('Use your personal invite link from the organizer to confirm.', 'warn');
                 return;
             }
+            setIsConfirmingSlot(true);
             try {
                 const res = await submitMemberAction(activeGroupId, {
                     action: 'confirm',
@@ -1652,6 +1694,8 @@ export default function App() {
                 showToast('Slot & rules confirmed!');
             } catch (err) {
                 showToast(err.message || 'Could not confirm slot', 'warn');
+            } finally {
+                setIsConfirmingSlot(false);
             }
             return;
         }
@@ -1670,6 +1714,7 @@ export default function App() {
     };
 
     const handleLockOrder = () => {
+        setConfirmLockOrder(false);
         setState((prev) => ({
             ...prev,
             draw: { ...prev.draw, status: 'Locked' },
@@ -1685,7 +1730,7 @@ export default function App() {
     const handleAddMember = () => {
         const name = newMemberName.trim();
         if (!name) return;
-        const id = `m-${Date.now()}`;
+        const id = `m-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
         setState((prev) => ({
             ...prev,
             members: [
@@ -1726,15 +1771,28 @@ export default function App() {
     };
 
     const handleRemoveMember = (id) => {
-        setState((prev) => ({
-            ...prev,
-            members: prev.members.filter((m) => m.id !== id),
-            draw: { ...prev.draw, order: prev.draw.order.filter((x) => x !== id) },
-            liveRoom: {
-                ...prev.liveRoom,
-                viewerIds: prev.liveRoom.viewerIds.filter((x) => x !== id),
-            },
-        }));
+        clearAnimations();
+        setState((prev) => {
+            const nextPayments = Object.fromEntries(
+                Object.entries(prev.payments || {}).filter(([key]) => !key.endsWith(`_${id}`))
+            );
+            const resetUnlockedDraw = prev.draw.status !== 'Locked';
+            return {
+                ...prev,
+                members: prev.members.filter((m) => m.id !== id),
+                payments: nextPayments,
+                draw: {
+                    ...prev.draw,
+                    ...(resetUnlockedDraw ? { seed: '', drawnAt: null } : {}),
+                    order: prev.draw.order.filter((x) => x !== id),
+                },
+                liveRoom: {
+                    ...prev.liveRoom,
+                    ...(resetUnlockedDraw ? { status: 'Scheduled' } : {}),
+                    viewerIds: prev.liveRoom.viewerIds.filter((x) => x !== id),
+                },
+            };
+        });
     };
 
     // --- LEDGER ACTIONS ---
@@ -1808,8 +1866,22 @@ export default function App() {
     };
 
     const handleSwapToLast = (member) => {
+        setConfirmSwapMemberId(null);
+        const existingOrder = stateRef.current.draw.order || [];
+        const fullOrder = [
+            ...existingOrder.filter((id) => stateRef.current.members.some((m) => m.id === id)),
+            ...stateRef.current.members.map((m) => m.id).filter((id) => !existingOrder.includes(id)),
+        ];
+        if (fullOrder[fullOrder.length - 1] === member.id) {
+            showToast(`${member.name} is already in the final slot`);
+            return;
+        }
         setState((prev) => {
-            const filtered = prev.draw.order.filter((id) => id !== member.id);
+            const currentFull = [
+                ...(prev.draw.order || []).filter((id) => prev.members.some((m) => m.id === id)),
+                ...prev.members.map((m) => m.id).filter((id) => !(prev.draw.order || []).includes(id)),
+            ];
+            const filtered = currentFull.filter((id) => id !== member.id);
             return {
                 ...prev,
                 draw: { ...prev.draw, order: [...filtered, member.id] },
@@ -1842,7 +1914,7 @@ export default function App() {
                     ? Math.round((Number(prev.contribution || 0) * Number(prev.rules.feeAmount || 0)) / 100)
                     : Number(prev.rules.feeAmount || 0);
             const nextLateFee =
-                nextStatus === 'Paid'
+                !prev.rules.lateFeeEnabled || nextStatus === 'Paid'
                     ? 0
                     : nextStatus === 'Delinquent'
                         ? cap
@@ -1893,6 +1965,7 @@ export default function App() {
 
     const handleMemberSubmitProof = async (e) => {
         e.preventDefault();
+        if (isSubmittingProof) return;
         const member = orderedMembers.find((m) => m.id === previewMemberId) || orderedMembers[0];
         if (!member) return;
         if (!payRef.trim()) {
@@ -1906,6 +1979,7 @@ export default function App() {
                 showToast('Use your personal invite link from the organizer to submit payments.', 'warn');
                 return;
             }
+            setIsSubmittingProof(true);
             try {
                 const res = await submitMemberAction(activeGroupId, {
                     action: 'submit_payment',
@@ -1919,6 +1993,8 @@ export default function App() {
             } catch (err) {
                 showToast(err.message || 'Could not submit payment reference', 'warn');
                 return;
+            } finally {
+                setIsSubmittingProof(false);
             }
         }
 
@@ -1947,11 +2023,21 @@ export default function App() {
         }));
         setPayRef('');
         setPayProofPreview(null);
+        if (receiptInputRef.current) receiptInputRef.current.value = '';
         showToast('Payment reference submitted for verification!');
     };
 
     const handleFilePreview = async (file) => {
         if (!file) return;
+        const allowedTypes = ['image/png', 'image/jpeg', 'image/webp'];
+        if (!allowedTypes.includes(file.type)) {
+            showToast('Please upload a PNG, JPG, or WebP receipt image.', 'warn');
+            return;
+        }
+        if (file.size > 10 * 1024 * 1024) {
+            showToast('Receipt image is too large (max 10MB).', 'warn');
+            return;
+        }
         if (activeGroupId) {
             const auth = isParticipantMode
                 ? { memberId: urlMemberId || previewMemberId, inviteToken: urlMemberToken || '' }
@@ -1967,6 +2053,10 @@ export default function App() {
         }
         try {
             const dataUrl = await compressImageToDataUrl(file, { maxDim: 640, quality: 0.65 });
+            if (dataUrl.length > 260_000) {
+                showToast('Receipt image is too large after compression. Please pick a smaller screenshot.', 'warn');
+                return;
+            }
             setPayProofPreview(dataUrl);
         } catch {
             showToast('Could not read receipt image.', 'warn');
@@ -1975,6 +2065,15 @@ export default function App() {
 
     const handlePaymentQrUpload = async (file) => {
         if (!file) return;
+        const allowedTypes = ['image/png', 'image/jpeg', 'image/webp'];
+        if (!allowedTypes.includes(file.type)) {
+            showToast('Please upload a PNG, JPG, or WebP QR image.', 'warn');
+            return;
+        }
+        if (file.size > 10 * 1024 * 1024) {
+            showToast('QR image is too large (max 10MB).', 'warn');
+            return;
+        }
         try {
             const dataUrl = await compressImageToDataUrl(file, { maxDim: 512, quality: 0.72 });
             if (dataUrl.length > 260_000) {
@@ -2013,8 +2112,16 @@ export default function App() {
         setRevealedOrder([]);
         setIsAnimating(false);
         setConfirmReset(false);
+        setConfirmLockOrder(false);
+        setConfirmSwapMemberId(null);
+        setUrlGroupId('');
+        setUrlMemberId('');
+        setUrlMemberToken('');
         setCloudLoadError('');
         setShowSettingsModal(false);
+        if (typeof window !== 'undefined') {
+            window.history.replaceState({}, '', window.location.pathname);
+        }
         try {
             localStorage.removeItem(STORAGE_KEY);
         } catch {
@@ -2036,11 +2143,15 @@ export default function App() {
         const orgSuffix = state.organizerName ? ` (${state.organizerName})` : '';
         const gcashLine = state.gcashNumber ? `\nGCash: ${state.gcashNumber}${orgSuffix}` : '';
         const mayaLine = state.mayaNumber ? `\nMaya: ${state.mayaNumber}${orgSuffix}` : '';
+        const memberLink =
+            activeGroupId && member.inviteToken
+                ? buildMemberInviteUrl(activeGroupId, member.id, member.inviteToken)
+                : joinLink;
         return `Hi ${member.name.split(' ')[0]}! Friendly reminder lang po for ${displayGroupName} — Round ${round}:\n\n• Contribution: ${formatPHP(
             state.contribution
         )}${fee > 0 ? `\n• Capped Late Fee (${state.rules.destination}): ${formatPHP(fee)}` : ''}\n• Total Due: ${formatPHP(
             total
-        )}\n• Due Date: ${getRoundDate(state.startDate, state.schedule, round - 1)}${gcashLine}${mayaLine}\n\nSubmit reference here (no app needed):\n${joinLink}\n\nSalamat po! 🙏`;
+        )}\n• Due Date: ${getRoundDate(state.startDate, state.schedule, round - 1)}${gcashLine}${mayaLine}\n\nSubmit reference here (no app needed):\n${memberLink}\n\nSalamat po! 🙏`;
     };
 
     const previewMember = orderedMembers.find((m) => m.id === previewMemberId) || orderedMembers[0] || null;
@@ -2070,31 +2181,41 @@ export default function App() {
                                     <ShieldCheck className="w-5 h-5" />
                                 </div>
                                 <div>
-                                    <div className="text-base font-bold tracking-tight text-slate-900 leading-tight">
+                                    <h1 className="text-base font-bold tracking-tight text-slate-900 leading-tight">
                                         Paluwagan
-                                    </div>
+                                    </h1>
                                     <div className="text-xs text-slate-500 leading-tight">{displayGroupName}</div>
                                 </div>
                             </div>
                             {isParticipantMode ? (
-                                <button
-                                    type="button"
-                                    onClick={() => {
-                                        setUnlockError('');
-                                        setShowUnlockModal(true);
-                                    }}
-                                    aria-label="Organizer unlock"
-                                    className="sm:hidden inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 cursor-pointer"
-                                >
-                                    <Lock className="w-3.5 h-3.5" />
-                                    Organizer
-                                </button>
+                                <div className="sm:hidden flex items-center gap-1.5">
+                                    <button
+                                        type="button"
+                                        onClick={() => refreshFromCloud(urlGroupId)}
+                                        aria-label="Refresh group data"
+                                        className="inline-flex items-center justify-center min-h-[44px] min-w-[44px] rounded-lg text-slate-700 bg-slate-100 hover:bg-slate-200 cursor-pointer"
+                                    >
+                                        <RefreshCw className="w-4 h-4" />
+                                    </button>
+                                    <button
+                                        type="button"
+                                        onClick={() => {
+                                            setUnlockError('');
+                                            setShowUnlockModal(true);
+                                        }}
+                                        aria-label="Organizer unlock"
+                                        className="inline-flex items-center gap-1 min-h-[44px] px-3 rounded-lg text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 cursor-pointer"
+                                    >
+                                        <Lock className="w-3.5 h-3.5" />
+                                        Organizer
+                                    </button>
+                                </div>
                             ) : (
                                 <button
                                     type="button"
                                     onClick={() => setShowSettingsModal(true)}
                                     aria-label="Open settings"
-                                    className="sm:hidden p-2 rounded-lg text-slate-600 bg-slate-100 hover:bg-slate-200 cursor-pointer"
+                                    className="sm:hidden inline-flex items-center justify-center min-h-[44px] min-w-[44px] rounded-lg text-slate-600 bg-slate-100 hover:bg-slate-200 cursor-pointer"
                                 >
                                     <Settings className="w-4 h-4" />
                                 </button>
@@ -2131,7 +2252,7 @@ export default function App() {
                                             : 'text-slate-600 hover:text-slate-900'
                                             }`}
                                     >
-                                        <Icon className={`w-4 h-4 ${active ? 'text-emerald-600' : 'text-slate-400'}`} />
+                                        <Icon className={`w-4 h-4 ${active ? 'text-emerald-600' : 'text-slate-500'}`} />
                                         <span className="hidden md:inline">{tab.label}</span>
                                         <span className="md:hidden">{tab.short}</span>
                                     </button>
@@ -2184,7 +2305,7 @@ export default function App() {
                         aria-live="polite"
                         className="mb-5 px-4 py-3 rounded-xl bg-white border border-slate-200 shadow-sm flex items-center gap-2.5 text-sm text-slate-700"
                     >
-                        <RefreshCw className="w-4 h-4 text-emerald-600" aria-hidden="true" />
+                        <RefreshCw className="w-4 h-4 text-emerald-600 motion-safe:animate-spin" aria-hidden="true" />
                         Loading group ledger from cloud...
                     </div>
                 )}
@@ -2432,14 +2553,34 @@ export default function App() {
                                             ))}
                                         </div>
                                         {roomRole === 'host' && state.draw.status !== 'Locked' && (
-                                            <button
-                                                type="button"
-                                                onClick={handleLockOrder}
-                                                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-900 text-white text-xs font-semibold hover:bg-slate-800 cursor-pointer"
-                                            >
-                                                <Lock className="w-3.5 h-3.5" />
-                                                Lock & Publish Order
-                                            </button>
+                                            confirmLockOrder ? (
+                                                <div className="inline-flex items-center gap-1.5">
+                                                    <button
+                                                        type="button"
+                                                        onClick={handleLockOrder}
+                                                        className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-700 cursor-pointer"
+                                                    >
+                                                        <Lock className="w-3.5 h-3.5" />
+                                                        Confirm Lock ({confirmedCount}/{orderedMembers.length})
+                                                    </button>
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => setConfirmLockOrder(false)}
+                                                        className="px-2.5 py-2 rounded-xl border border-slate-200 text-slate-700 text-xs font-semibold hover:bg-slate-50 cursor-pointer"
+                                                    >
+                                                        Cancel
+                                                    </button>
+                                                </div>
+                                            ) : (
+                                                <button
+                                                    type="button"
+                                                    onClick={() => setConfirmLockOrder(true)}
+                                                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-900 text-white text-xs font-semibold hover:bg-slate-800 cursor-pointer"
+                                                >
+                                                    <Lock className="w-3.5 h-3.5" />
+                                                    Lock & Publish Order
+                                                </button>
+                                            )
                                         )}
                                     </div>
                                 </div>
@@ -2471,7 +2612,7 @@ export default function App() {
                                                         aria-label="Viewing as member"
                                                         value={previewMember.id}
                                                         onChange={(e) => setPreviewMemberId(e.target.value)}
-                                                        className="px-2.5 py-2 rounded-xl border border-slate-300 bg-slate-50 text-xs font-medium text-slate-800 cursor-pointer"
+                                                        className="px-2.5 py-2 rounded-xl border border-slate-300 bg-slate-50 text-base sm:text-xs font-medium text-slate-800 cursor-pointer"
                                                     >
                                                         {(state.draw.seed && !isAnimating ? orderedMembers : state.members).map((m) => (
                                                             <option key={m.id} value={m.id}>
@@ -2490,7 +2631,8 @@ export default function App() {
                                                         <button
                                                             type="button"
                                                             onClick={() => handleConfirmMember(previewMember.id)}
-                                                            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-700 cursor-pointer"
+                                                            disabled={isConfirmingSlot}
+                                                            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-700 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
                                                         >
                                                             <CheckCircle2 className="w-3.5 h-3.5" />
                                                             I Confirm My Slot & Rules
@@ -2570,7 +2712,7 @@ export default function App() {
                                                         <span className="w-5 h-5 rounded-full bg-slate-200 text-slate-600 font-bold flex items-center justify-center tabular-nums shrink-0">
                                                             {idx + 1}
                                                         </span>
-                                                        <span className="text-slate-400 italic truncate">Pending draw</span>
+                                                        <span className="text-slate-500 italic truncate">Pending draw</span>
                                                     </div>
                                                     <span className="text-slate-500 tabular-nums shrink-0">
                                                         {getRoundDate(state.startDate, state.schedule, idx)}
@@ -2609,7 +2751,7 @@ export default function App() {
                                                                     {revealedMember.name}
                                                                 </span>
                                                             ) : (
-                                                                <span className="text-slate-400 italic truncate">
+                                                                <span className="text-slate-500 italic truncate">
                                                                     Hidden until drawn
                                                                 </span>
                                                             )}
@@ -2731,7 +2873,8 @@ export default function App() {
                                             <button
                                                 type="button"
                                                 onClick={handleAddMember}
-                                                className="inline-flex items-center gap-1 px-3 py-2 rounded-xl bg-slate-900 text-white text-xs font-semibold hover:bg-slate-800 cursor-pointer"
+                                                disabled={!newMemberName.trim()}
+                                                className="inline-flex items-center gap-1 px-3 py-2 rounded-xl bg-slate-900 text-white text-xs font-semibold hover:bg-slate-800 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
                                             >
                                                 <Plus className="w-4 h-4" /> Add
                                             </button>
@@ -2754,9 +2897,9 @@ export default function App() {
                                                             type="button"
                                                             onClick={() => handleRemoveMember(m.id)}
                                                             aria-label={`Remove ${m.name}`}
-                                                            className="p-1 text-slate-400 hover:text-rose-600 cursor-pointer"
+                                                            className="p-2.5 sm:p-1.5 min-h-[44px] min-w-[44px] sm:min-h-0 sm:min-w-0 inline-flex items-center justify-center rounded-lg text-slate-500 hover:text-rose-600 hover:bg-rose-50 cursor-pointer"
                                                         >
-                                                            <Trash2 className="w-3.5 h-3.5" />
+                                                            <Trash2 className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
                                                         </button>
                                                     )}
                                                 </div>
@@ -2816,7 +2959,7 @@ export default function App() {
                                                         rules: { ...state.rules, feeAmount: e.target.value === '' ? '' : Number(e.target.value) },
                                                     })
                                                 }
-                                                className="mt-1 w-full px-2.5 py-2 rounded-lg border border-slate-300 text-sm tabular-nums placeholder:text-slate-400"
+                                                className="mt-1 w-full px-2.5 py-2 rounded-lg border border-slate-300 text-base sm:text-sm tabular-nums placeholder:text-slate-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/50"
                                             />
                                         </label>
                                         <label className="block">
@@ -2833,7 +2976,7 @@ export default function App() {
                                                         rules: { ...state.rules, graceDays: e.target.value === '' ? '' : Number(e.target.value) },
                                                     })
                                                 }
-                                                className="mt-1 w-full px-2.5 py-2 rounded-lg border border-slate-300 text-sm tabular-nums placeholder:text-slate-400"
+                                                className="mt-1 w-full px-2.5 py-2 rounded-lg border border-slate-300 text-base sm:text-sm tabular-nums placeholder:text-slate-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/50"
                                             />
                                         </label>
                                         <label className="block">
@@ -2850,7 +2993,7 @@ export default function App() {
                                                         rules: { ...state.rules, capPercent: e.target.value === '' ? '' : Number(e.target.value) },
                                                     })
                                                 }
-                                                className="mt-1 w-full px-2.5 py-2 rounded-lg border border-slate-300 text-sm tabular-nums placeholder:text-slate-400"
+                                                className="mt-1 w-full px-2.5 py-2 rounded-lg border border-slate-300 text-base sm:text-sm tabular-nums placeholder:text-slate-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/50"
                                             />
                                         </label>
                                         <label className="block col-span-2">
@@ -2919,7 +3062,7 @@ export default function App() {
                                                     <span className="font-bold text-emerald-700 mr-2 tabular-nums">#{m.slot}</span>
                                                     <span className="font-semibold text-slate-900">{m.name}</span>
                                                     {m.confirmedAt && (
-                                                        <div className="text-[11px] text-slate-400">Confirmed {m.confirmedAt}</div>
+                                                        <div className="text-[11px] text-slate-500 tabular-nums">Confirmed {m.confirmedAt}</div>
                                                     )}
                                                 </div>
                                                 <div className="flex items-center gap-2">
@@ -2973,7 +3116,7 @@ export default function App() {
                                                 className="flex items-start justify-between gap-3 px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-100 text-xs"
                                             >
                                                 <span className="text-slate-700">{entry.text}</span>
-                                                <span className="text-[11px] text-slate-400 tabular-nums shrink-0">{entry.time}</span>
+                                                <span className="text-[11px] text-slate-500 tabular-nums shrink-0">{entry.time}</span>
                                             </div>
                                         ))
                                     )}
@@ -3173,13 +3316,32 @@ export default function App() {
                                                                 >
                                                                     {m.payoutHeld ? 'Lift Hold' : 'Hold Payout'}
                                                                 </button>
-                                                                <button
-                                                                    type="button"
-                                                                    onClick={() => handleSwapToLast(m)}
-                                                                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-100 text-slate-700 text-xs font-semibold hover:bg-slate-200 cursor-pointer"
-                                                                >
-                                                                    Swap to Last
-                                                                </button>
+                                                                {confirmSwapMemberId === m.id ? (
+                                                                    <span className="inline-flex items-center gap-1">
+                                                                        <button
+                                                                            type="button"
+                                                                            onClick={() => handleSwapToLast(m)}
+                                                                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-rose-600 text-white text-xs font-semibold hover:bg-rose-700 cursor-pointer"
+                                                                        >
+                                                                            Confirm Swap
+                                                                        </button>
+                                                                        <button
+                                                                            type="button"
+                                                                            onClick={() => setConfirmSwapMemberId(null)}
+                                                                            className="px-2 py-1.5 rounded-lg border border-slate-200 text-slate-700 text-xs font-semibold hover:bg-slate-50 cursor-pointer"
+                                                                        >
+                                                                            Cancel
+                                                                        </button>
+                                                                    </span>
+                                                                ) : (
+                                                                    <button
+                                                                        type="button"
+                                                                        onClick={() => setConfirmSwapMemberId(m.id)}
+                                                                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-100 text-slate-700 text-xs font-semibold hover:bg-slate-200 cursor-pointer"
+                                                                    >
+                                                                        Swap to Last
+                                                                    </button>
+                                                                )}
                                                             </>
                                                         )}
                                                         {p.status === 'Delinquent' && m.payoutReceived && (
@@ -3317,7 +3479,7 @@ export default function App() {
                                         </label>
                                         <button
                                             type="button"
-                                            disabled={!confirmChecked}
+                                            disabled={!confirmChecked || isConfirmingSlot}
                                             onClick={() => handleConfirmMember(previewMember.id)}
                                             className="w-full py-2.5 rounded-xl bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-700 disabled:opacity-40 cursor-pointer"
                                         >
@@ -3344,7 +3506,7 @@ export default function App() {
                                                     <div className="font-medium text-slate-700 truncate mt-1.5">
                                                         Pot: {maskNames ? maskName(m.name, m.slot) : m.name}
                                                     </div>
-                                                    <div className="flex items-center justify-between text-[11px] text-slate-400 mt-0.5">
+                                                    <div className="flex items-center justify-between text-[11px] text-slate-500 mt-0.5">
                                                         <span>{getRoundDate(state.startDate, state.schedule, m.slot - 1)}</span>
                                                         <span className={m.payoutReceived ? 'text-emerald-600 font-semibold' : m.payoutHeld ? 'text-rose-600 font-semibold' : ''}>
                                                             {m.payoutReceived ? 'Released' : m.payoutHeld ? 'Held' : ''}
@@ -3434,8 +3596,9 @@ export default function App() {
                                     <label className="block">
                                         <span className="text-xs font-medium text-slate-600 block mb-1">Receipt Screenshot (Optional)</span>
                                         <input
+                                            ref={receiptInputRef}
                                             type="file"
-                                            accept="image/*"
+                                            accept="image/png,image/jpeg,image/webp"
                                             onChange={(e) => handleFilePreview(e.target.files?.[0])}
                                             className="block w-full text-xs text-slate-500 file:mr-3 file:py-2 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-semibold file:bg-slate-100 file:text-slate-700 hover:file:bg-slate-200 cursor-pointer"
                                         />
@@ -3450,10 +3613,11 @@ export default function App() {
 
                                     <button
                                         type="submit"
-                                        className="w-full inline-flex items-center justify-center gap-2 py-2.5 rounded-xl bg-emerald-600 text-white text-sm font-semibold hover:bg-emerald-700 cursor-pointer"
+                                        disabled={isSubmittingProof}
+                                        className="w-full inline-flex items-center justify-center gap-2 py-2.5 rounded-xl bg-emerald-600 text-white text-sm font-semibold hover:bg-emerald-700 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
                                     >
                                         <Send className="w-4 h-4" />
-                                        Submit Payment Reference
+                                        {isSubmittingProof ? 'Submitting...' : 'Submit Payment Reference'}
                                         <ArrowRight className="w-4 h-4" />
                                     </button>
                                 </form>
@@ -3699,7 +3863,7 @@ export default function App() {
                             placeholder="Enter organizer name"
                             value={state.organizerName}
                             onChange={(e) => setState({ ...state, organizerName: e.target.value })}
-                            className="mt-1 w-full px-3 py-2 rounded-xl border border-slate-300 placeholder:text-slate-400"
+                            className="mt-1 w-full px-3 py-2 rounded-xl border border-slate-300 text-base sm:text-sm placeholder:text-slate-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/50"
                         />
                     </label>
                     <div className="grid grid-cols-2 gap-3">
@@ -3710,7 +3874,7 @@ export default function App() {
                                 placeholder="09XX XXX XXXX"
                                 value={state.gcashNumber}
                                 onChange={(e) => setState({ ...state, gcashNumber: e.target.value })}
-                                className="mt-1 w-full px-3 py-2 rounded-xl border border-slate-300 tabular-nums placeholder:text-slate-400"
+                                className="mt-1 w-full px-3 py-2 rounded-xl border border-slate-300 text-base sm:text-sm tabular-nums placeholder:text-slate-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/50"
                             />
                         </label>
                         <label className="block">
@@ -3720,7 +3884,7 @@ export default function App() {
                                 placeholder="09XX XXX XXXX"
                                 value={state.mayaNumber}
                                 onChange={(e) => setState({ ...state, mayaNumber: e.target.value })}
-                                className="mt-1 w-full px-3 py-2 rounded-xl border border-slate-300 tabular-nums placeholder:text-slate-400"
+                                className="mt-1 w-full px-3 py-2 rounded-xl border border-slate-300 text-base sm:text-sm tabular-nums placeholder:text-slate-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/50"
                             />
                         </label>
                     </div>
@@ -3758,6 +3922,7 @@ export default function App() {
                             )}
                             <input
                                 type="file"
+                                aria-label="Upload GCash or Maya QR code image"
                                 accept="image/png,image/jpeg,image/webp"
                                 onChange={(e) => handlePaymentQrUpload(e.target.files?.[0])}
                                 className="block w-full text-xs text-slate-500 file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-semibold file:bg-white file:border file:border-slate-200 file:text-slate-700 hover:file:bg-slate-100 cursor-pointer"
@@ -3908,7 +4073,7 @@ export default function App() {
                             }}
                             className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-700 cursor-pointer"
                         >
-                            <RefreshCw className="w-3.5 h-3.5" />
+                            <Check className="w-3.5 h-3.5" />
                             Done
                         </button>
                     </div>
@@ -3921,6 +4086,7 @@ export default function App() {
                 onClose={() => {
                     setShowUnlockModal(false);
                     setUnlockError('');
+                    setUnlockPinInput('');
                 }}
                 title="Organizer Unlock"
             >
@@ -3950,8 +4116,12 @@ export default function App() {
                             <div className="flex justify-end gap-2">
                                 <button
                                     type="button"
-                                    onClick={() => setShowUnlockModal(false)}
-                                    className="px-4 py-2 rounded-xl border border-slate-200 text-sm font-medium text-slate-700 cursor-pointer"
+                                    onClick={() => {
+                                        setShowUnlockModal(false);
+                                        setUnlockError('');
+                                        setUnlockPinInput('');
+                                    }}
+                                    className="px-4 py-2 rounded-xl border border-slate-200 text-sm font-medium text-slate-700 hover:bg-slate-50 transition-colors cursor-pointer"
                                 >
                                     Cancel
                                 </button>
@@ -3974,7 +4144,7 @@ export default function App() {
                 <div
                     role="status"
                     aria-live="polite"
-                    className={`fixed bottom-5 right-5 z-50 px-4 py-3 rounded-xl shadow-lg text-sm font-medium flex items-center gap-2 border no-print ${toast.tone === 'warn'
+                    className={`fixed bottom-4 left-4 right-4 sm:left-auto sm:right-5 sm:max-w-sm z-50 px-4 py-3 rounded-xl shadow-lg text-sm font-medium flex items-center gap-2 border no-print ${toast.tone === 'warn'
                         ? 'bg-amber-50 text-amber-900 border-amber-200'
                         : 'bg-slate-900 text-white border-slate-800'
                         }`}

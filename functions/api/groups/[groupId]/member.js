@@ -68,8 +68,8 @@ export async function onRequestPost({ params, request, env }) {
     reactions[emoji] = Number(reactions[emoji] || 0) + 1;
     const nextLiveRoom = { ...liveRoom, reactions };
 
-    await env.DB.prepare('UPDATE groups SET live_room_json = ?, updated_at = ? WHERE id = ?')
-      .bind(JSON.stringify(nextLiveRoom), new Date().toISOString(), groupId)
+    await env.DB.prepare('UPDATE groups SET live_room_json = ? WHERE id = ?')
+      .bind(JSON.stringify(nextLiveRoom), groupId)
       .run();
 
     return jsonResponse({ ok: true, reactions });
