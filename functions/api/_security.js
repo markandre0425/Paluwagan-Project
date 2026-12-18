@@ -85,6 +85,38 @@ export function sanitizeProofPreview(val, groupId) {
   return null;
 }
 
+export function isValidImageMagicBytes(bytes, mimeType) {
+  if (!(bytes instanceof Uint8Array) || bytes.length < 12) return false;
+  if (mimeType === 'image/png') {
+    return (
+      bytes[0] === 0x89 &&
+      bytes[1] === 0x50 &&
+      bytes[2] === 0x4e &&
+      bytes[3] === 0x47 &&
+      bytes[4] === 0x0d &&
+      bytes[5] === 0x0a &&
+      bytes[6] === 0x1a &&
+      bytes[7] === 0x0a
+    );
+  }
+  if (mimeType === 'image/jpeg') {
+    return bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff;
+  }
+  if (mimeType === 'image/webp') {
+    return (
+      bytes[0] === 0x52 &&
+      bytes[1] === 0x49 &&
+      bytes[2] === 0x46 &&
+      bytes[3] === 0x46 &&
+      bytes[8] === 0x57 &&
+      bytes[9] === 0x45 &&
+      bytes[10] === 0x42 &&
+      bytes[11] === 0x50
+    );
+  }
+  return false;
+}
+
 async function sha256Hex(str) {
   const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(str));
   return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, '0')).join('');
@@ -133,6 +165,8 @@ export async function checkRateLimit(db, bucketKey, maxRequests, windowMs) {
       )
       .bind(bucketKey, resetAt)
       .run();
+    // Opportunistic cleanup of expired buckets to keep api_rate_limits bounded
+    await db.prepare('DELETE FROM api_rate_limits WHERE reset_at < ?').bind(now).run().catch(() => {});
     return { allowed: true, remaining: maxRequests - 1, resetAt };
   }
 

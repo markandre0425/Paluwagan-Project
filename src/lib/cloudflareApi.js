@@ -58,10 +58,43 @@ export function getMemberIdFromUrl() {
   return params.get('m') || null;
 }
 
-export function getMemberTokenFromUrl() {
+export function getMemberTokenFromUrl(groupId = getGroupIdFromUrl(), memberId = getMemberIdFromUrl()) {
   if (typeof window === 'undefined') return null;
-  const params = new URLSearchParams(window.location.search);
-  return params.get('t') || null;
+  const storageKey = groupId && memberId ? `paluwagan_mt_${groupId}_${memberId}` : '';
+  const hash = window.location.hash.startsWith('#') ? window.location.hash.slice(1) : '';
+  const hashParams = new URLSearchParams(hash);
+  const searchParams = new URLSearchParams(window.location.search);
+  const tokenFromHash = hashParams.get('t');
+  const tokenFromQuery = searchParams.get('t');
+  const found = tokenFromHash || tokenFromQuery || null;
+
+  if (found) {
+    if (storageKey) {
+      try {
+        sessionStorage.setItem(storageKey, found);
+      } catch {
+        // Ignore storage errors
+      }
+    }
+    if (tokenFromHash || tokenFromQuery) {
+      searchParams.delete('t');
+      hashParams.delete('t');
+      const nextSearch = searchParams.toString();
+      const nextHash = hashParams.toString();
+      const cleanUrl = `${window.location.pathname}${nextSearch ? `?${nextSearch}` : ''}${nextHash ? `#${nextHash}` : ''}`;
+      window.history.replaceState({}, '', cleanUrl);
+    }
+    return found;
+  }
+
+  if (storageKey) {
+    try {
+      return sessionStorage.getItem(storageKey) || null;
+    } catch {
+      return null;
+    }
+  }
+  return null;
 }
 
 export function generateInviteToken() {
@@ -81,8 +114,8 @@ export function buildMemberInviteUrl(groupId, memberId, inviteToken) {
   const params = new URLSearchParams();
   params.set('g', groupId);
   if (memberId) params.set('m', memberId);
-  if (inviteToken) params.set('t', inviteToken);
-  return `${base}?${params.toString()}`;
+  const hash = inviteToken ? `#t=${encodeURIComponent(inviteToken)}` : '';
+  return `${base}?${params.toString()}${hash}`;
 }
 
 export async function createCloudGroup(state) {
@@ -95,8 +128,13 @@ export async function createCloudGroup(state) {
   return res.json(); // { groupId, organizerToken }
 }
 
-export async function fetchCloudGroup(groupId, organizerToken = '') {
-  const headers = organizerToken ? { 'X-Organizer-Token': organizerToken } : {};
+export async function fetchCloudGroup(groupId, organizerToken = '', memberAuth = null) {
+  const headers = {};
+  if (organizerToken) headers['X-Organizer-Token'] = organizerToken;
+  if (!organizerToken && memberAuth?.memberId && memberAuth?.inviteToken) {
+    headers['X-Member-Id'] = memberAuth.memberId;
+    headers['X-Invite-Token'] = memberAuth.inviteToken;
+  }
   const res = await fetchWithTimeout(`/api/groups/${encodeURIComponent(groupId)}`, { headers });
   if (!res.ok) throw await parseError(res, 'Fetch failed');
   return res.json();
@@ -126,16 +164,29 @@ export async function submitMemberAction(groupId, payload) {
   return res.json();
 }
 
-export async function setOrganizerRecoveryPin(groupId, organizerToken, pin) {
+export async function setOrganizerRecoveryPin(groupId, organizerToken, pin, { rotateToken = false } = {}) {
   const res = await fetchWithTimeout(`/api/groups/${encodeURIComponent(groupId)}/recovery`, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
       'X-Organizer-Token': organizerToken,
     },
-    body: JSON.stringify({ action: 'set_pin', pin }),
+    body: JSON.stringify({ action: 'set_pin', pin, rotateToken }),
   });
   if (!res.ok) throw await parseError(res, 'Failed to save PIN');
+  return res.json();
+}
+
+export async function rotateOrganizerSession(groupId, organizerToken) {
+  const res = await fetchWithTimeout(`/api/groups/${encodeURIComponent(groupId)}/recovery`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'X-Organizer-Token': organizerToken,
+    },
+    body: JSON.stringify({ action: 'rotate_token' }),
+  });
+  if (!res.ok) throw await parseError(res, 'Failed to rotate session');
   return res.json();
 }
 

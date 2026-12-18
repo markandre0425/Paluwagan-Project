@@ -33,6 +33,16 @@ export async function onRequestGet({ params, request, env }) {
     return jsonResponse({ error: 'Invalid group ID.' }, 400);
   }
 
+  const clientKey = await getClientKey(request);
+  const rl = await checkRateLimit(env.DB, `read:${groupId}:${clientKey}`, 120, 5 * 60 * 1000);
+  if (!rl.allowed) {
+    return jsonResponse(
+      { error: `Too many requests. Retry in ${rl.retryAfterSec}s.` },
+      429,
+      { 'Retry-After': String(rl.retryAfterSec) }
+    );
+  }
+
   const organizerToken = request.headers.get('X-Organizer-Token') || '';
   const group = await env.DB.prepare('SELECT * FROM groups WHERE id = ?').bind(groupId).first();
   if (!group) {
@@ -47,7 +57,20 @@ export async function onRequestGet({ params, request, env }) {
     env.DB.prepare('SELECT * FROM audit_logs WHERE group_id = ?').bind(groupId),
   ]);
 
-  const members = (membersRes.results || []).map((m) => ({
+  const rawMembers = membersRes.results || [];
+  let authenticatedMemberId = null;
+  if (!isOrganizer) {
+    const reqMemberId = clampString(request.headers.get('X-Member-Id'), 64);
+    const reqInviteToken = request.headers.get('X-Invite-Token') || '';
+    if (reqMemberId && reqInviteToken) {
+      const matched = rawMembers.find(
+        (m) => m.id === reqMemberId && constantTimeEqual(m.invite_token, reqInviteToken)
+      );
+      if (matched) authenticatedMemberId = matched.id;
+    }
+  }
+
+  const members = rawMembers.map((m) => ({
     id: m.id,
     name: m.name,
     ...(isOrganizer ? { inviteToken: m.invite_token } : {}),
@@ -60,16 +83,17 @@ export async function onRequestGet({ params, request, env }) {
 
   const payments = {};
   for (const p of paymentsRes.results || []) {
+    const canViewProof = isOrganizer || (authenticatedMemberId && p.member_id === authenticatedMemberId);
     payments[p.payment_key] = {
       status: p.status,
-      refNumber: p.ref_number,
+      refNumber: canViewProof ? p.ref_number : '',
       amount: p.amount,
       note: p.note,
       submittedAt: p.submitted_at,
       lateFee: p.late_fee,
       waived: Boolean(p.waived),
       waiveReason: p.waive_reason,
-      proofPreview: p.receipt_url || null,
+      proofPreview: canViewProof ? p.receipt_url || null : null,
     };
   }
 

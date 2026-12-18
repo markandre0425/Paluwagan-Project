@@ -109,22 +109,36 @@ export async function onRequestPost({ params, request, env }) {
   }
 
   if (action === 'submit_payment') {
-    const round = Math.min(100, Math.max(1, Number(body.round || 1) || 1));
+    const round = Math.floor(Number(body.round || 0));
     const refNumber = clampString(body.refNumber, 80);
     const proofPreview = sanitizeProofPreview(body.proofPreview, groupId);
     if (!refNumber) {
       return jsonResponse({ error: 'Reference number is required.' }, 400);
     }
 
-    const group = await env.DB.prepare('SELECT contribution FROM groups WHERE id = ?').bind(groupId).first();
+    const [group, memberCountRow] = await Promise.all([
+      env.DB.prepare('SELECT contribution FROM groups WHERE id = ?').bind(groupId).first(),
+      env.DB.prepare('SELECT COUNT(*) AS total FROM members WHERE group_id = ?').bind(groupId).first(),
+    ]);
     if (!group) return jsonResponse({ error: 'Group not found.' }, 404);
+    const maxRounds = Math.max(1, Number(memberCountRow?.total || 1));
+    if (!Number.isFinite(round) || round < 1 || round > maxRounds) {
+      return jsonResponse({ error: `Round must be between 1 and ${maxRounds}.` }, 400);
+    }
 
     const paymentKey = `${round}_${member.id}`;
     const existing = await env.DB.prepare(
-      'SELECT late_fee, waived, waive_reason FROM payments WHERE group_id = ? AND payment_key = ?'
+      'SELECT status, late_fee, waived, waive_reason FROM payments WHERE group_id = ? AND payment_key = ?'
     )
       .bind(groupId, paymentKey)
       .first();
+
+    if (existing?.status === 'Paid') {
+      return jsonResponse(
+        { error: `Round ${round} is already marked Paid and cannot be overwritten.` },
+        409
+      );
+    }
 
     await env.DB.batch([
       env.DB.prepare(

@@ -5,6 +5,7 @@ import {
   isValidGroupId,
   checkSameOrigin,
   clampString,
+  isValidImageMagicBytes,
   getClientKey,
   checkRateLimit,
 } from '../../_security.js';
@@ -75,6 +76,9 @@ export async function onRequestPost({ params, request, env }) {
   }
   if (bytes.byteLength > 5 * 1024 * 1024) {
     return jsonResponse({ error: 'Receipt image must be under 5 MB.' }, 413);
+  }
+  if (!isValidImageMagicBytes(new Uint8Array(bytes), rawType)) {
+    return jsonResponse({ error: 'Invalid or corrupted image file.' }, 400);
   }
 
   const ext = rawType === 'image/png' ? 'png' : rawType === 'image/webp' ? 'webp' : 'jpg';

@@ -16,8 +16,29 @@ import {
 } from '../../_security.js';
 
 const PBKDF2_ITERATIONS = 100_000;
+const MIN_PIN_LENGTH = 6;
 const MAX_UNLOCK_FAILURES = 5;
-const UNLOCK_LOCKOUT_MS = 15 * 60 * 1000; // 15 minutes
+const UNLOCK_LOCKOUT_MS = 15 * 60 * 1000; // 15 minutes per IP
+const MAX_GROUP_UNLOCK_FAILURES = 15;
+const GROUP_LOCKOUT_MS = 60 * 60 * 1000; // 60 minutes per group across all IPs
+
+function randomToken(len = 32) {
+  const chars = 'abcdefghjkmnpqrstuvwxyz23456789';
+  const bytes = new Uint8Array(len);
+  crypto.getRandomValues(bytes);
+  return Array.from(bytes, (b) => chars[b % chars.length]).join('');
+}
+
+function nowManilaTimestamp() {
+  return new Date().toLocaleString('en-PH', {
+    month: 'short',
+    day: '2-digit',
+    year: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit',
+    timeZone: 'Asia/Manila',
+  });
+}
 
 function toHex(bytes) {
   return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
@@ -85,19 +106,46 @@ export async function onRequestPost({ params, request, env }) {
     return jsonResponse({ error: parsed.error }, parsed.status);
   }
   const body = parsed.data;
-
   const action = String(body.action || '');
-  const pin = String(body.pin || '').trim();
-
-  if (pin.length < 4 || pin.length > 64) {
-    return jsonResponse({ error: 'PIN or passphrase must be 4 to 64 characters.' }, 400);
-  }
 
   const group = await env.DB.prepare('SELECT id, organizer_token FROM groups WHERE id = ?')
     .bind(groupId)
     .first();
   if (!group) {
     return jsonResponse({ error: 'Group not found.' }, 404);
+  }
+
+  if (action === 'rotate_token') {
+    const organizerToken = request.headers.get('X-Organizer-Token') || '';
+    if (!organizerToken || !constantTimeEqual(group.organizer_token, organizerToken)) {
+      return jsonResponse({ error: 'Unauthorized organizer token.' }, 403);
+    }
+    const nextToken = randomToken(32);
+    const now = new Date().toISOString();
+    await env.DB.batch([
+      env.DB.prepare('UPDATE groups SET organizer_token = ?, updated_at = ? WHERE id = ?').bind(
+        nextToken,
+        now,
+        groupId
+      ),
+      env.DB.prepare(
+        'INSERT OR IGNORE INTO audit_logs (id, group_id, logged_at, text) VALUES (?, ?, ?, ?)'
+      ).bind(
+        `a-${Date.now()}-${crypto.randomUUID().slice(0, 4)}`,
+        groupId,
+        nowManilaTimestamp(),
+        'Organizer session rotated; other devices signed out.'
+      ),
+    ]);
+    return jsonResponse({ ok: true, organizerToken: nextToken, updatedAt: now });
+  }
+
+  const pin = String(body.pin || '').trim();
+  if (pin.length < MIN_PIN_LENGTH || pin.length > 64) {
+    return jsonResponse(
+      { error: `PIN or passphrase must be ${MIN_PIN_LENGTH} to 64 characters.` },
+      400
+    );
   }
 
   await ensureRecoveryTable(env.DB);
@@ -113,8 +161,10 @@ export async function onRequestPost({ params, request, env }) {
     const pinSalt = toHex(saltBytes);
     const pinHash = await derivePinHash(pin, pinSalt);
     const now = new Date().toISOString();
+    const shouldRotate = Boolean(body.rotateToken);
+    const nextToken = shouldRotate ? randomToken(32) : group.organizer_token;
 
-    await env.DB.batch([
+    const stmts = [
       env.DB.prepare(
         `INSERT INTO organizer_recovery (group_id, pin_salt, pin_hash, updated_at)
          VALUES (?, ?, ?, ?)
@@ -126,32 +176,62 @@ export async function onRequestPost({ params, request, env }) {
       env.DB.prepare(
         'INSERT OR IGNORE INTO audit_logs (id, group_id, logged_at, text) VALUES (?, ?, ?, ?)'
       ).bind(
-        `a-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        `a-${Date.now()}-${crypto.randomUUID().slice(0, 4)}`,
         groupId,
-        new Date().toLocaleString('en-PH', {
-          month: 'short',
-          day: '2-digit',
-          year: 'numeric',
-          hour: 'numeric',
-          minute: '2-digit',
-          timeZone: 'Asia/Manila',
-        }),
-        'Organizer Recovery PIN/passphrase updated.'
+        nowManilaTimestamp(),
+        shouldRotate
+          ? 'Organizer Recovery PIN updated and other devices signed out.'
+          : 'Organizer Recovery PIN/passphrase updated.'
       ),
-    ]);
+    ];
+    if (shouldRotate) {
+      stmts.unshift(
+        env.DB.prepare('UPDATE groups SET organizer_token = ?, updated_at = ? WHERE id = ?').bind(
+          nextToken,
+          now,
+          groupId
+        )
+      );
+    }
 
-    return jsonResponse({ ok: true, hasRecoveryPin: true });
+    await env.DB.batch(stmts);
+    return jsonResponse({
+      ok: true,
+      hasRecoveryPin: true,
+      ...(shouldRotate ? { organizerToken: nextToken, updatedAt: now } : {}),
+    });
   }
 
   if (action === 'unlock') {
     const clientKey = await getClientKey(request);
-    const lockoutBucket = `pin_fail:${groupId}:${clientKey}`;
-    const lockout = await getFailureLockout(env.DB, lockoutBucket, MAX_UNLOCK_FAILURES);
-    if (lockout.locked) {
+    const ipLockoutBucket = `pin_fail:${groupId}:${clientKey}`;
+    const groupLockoutBucket = `pin_fail_group:${groupId}`;
+
+    const [ipLockout, groupLockout] = await Promise.all([
+      getFailureLockout(env.DB, ipLockoutBucket, MAX_UNLOCK_FAILURES),
+      getFailureLockout(env.DB, groupLockoutBucket, MAX_GROUP_UNLOCK_FAILURES),
+    ]);
+
+    if (groupLockout.locked) {
       return jsonResponse(
-        { error: `Too many failed PIN attempts. Try again in ${Math.ceil(lockout.retryAfterSec / 60)} min.` },
+        {
+          error: `Too many failed PIN attempts on this group. Try again in ${Math.ceil(
+            groupLockout.retryAfterSec / 60
+          )} min.`,
+        },
         429,
-        { 'Retry-After': String(lockout.retryAfterSec) }
+        { 'Retry-After': String(groupLockout.retryAfterSec) }
+      );
+    }
+    if (ipLockout.locked) {
+      return jsonResponse(
+        {
+          error: `Too many failed PIN attempts. Try again in ${Math.ceil(
+            ipLockout.retryAfterSec / 60
+          )} min.`,
+        },
+        429,
+        { 'Retry-After': String(ipLockout.retryAfterSec) }
       );
     }
 
@@ -170,20 +250,31 @@ export async function onRequestPost({ params, request, env }) {
 
     const candidateHash = await derivePinHash(pin, record.pin_salt);
     if (!constantTimeEqual(candidateHash, record.pin_hash)) {
-      const failures = await recordFailure(env.DB, lockoutBucket, UNLOCK_LOCKOUT_MS);
-      const remaining = Math.max(0, MAX_UNLOCK_FAILURES - failures);
+      const [ipFailures, groupFailures] = await Promise.all([
+        recordFailure(env.DB, ipLockoutBucket, UNLOCK_LOCKOUT_MS),
+        recordFailure(env.DB, groupLockoutBucket, GROUP_LOCKOUT_MS),
+      ]);
+      const remainingIp = Math.max(0, MAX_UNLOCK_FAILURES - ipFailures);
+      const remainingGroup = Math.max(0, MAX_GROUP_UNLOCK_FAILURES - groupFailures);
+      const lockedOut = remainingIp === 0 || remainingGroup === 0;
       return jsonResponse(
         {
-          error:
-            remaining > 0
-              ? `Incorrect recovery PIN or passphrase (${remaining} attempt${remaining === 1 ? '' : 's'} left).`
+          error: !lockedOut
+            ? `Incorrect recovery PIN or passphrase (${remainingIp} attempt${
+                remainingIp === 1 ? '' : 's'
+              } left).`
+            : remainingGroup === 0
+              ? 'Too many failed PIN attempts on this group. Locked for 60 minutes.'
               : 'Too many failed PIN attempts. Locked for 15 minutes.',
         },
-        remaining === 0 ? 429 : 403
+        lockedOut ? 429 : 403
       );
     }
 
-    await clearFailureLockout(env.DB, lockoutBucket);
+    await Promise.all([
+      clearFailureLockout(env.DB, ipLockoutBucket),
+      clearFailureLockout(env.DB, groupLockoutBucket),
+    ]);
 
     return jsonResponse({
       ok: true,

@@ -38,6 +38,7 @@ import {
     syncCloudGroup,
     submitMemberAction,
     setOrganizerRecoveryPin,
+    rotateOrganizerSession,
     unlockOrganizerWithPin,
     uploadReceiptToR2,
 } from './lib/cloudflareApi.js';
@@ -631,9 +632,9 @@ export default function App() {
     const [state, setState] = useState(loadSafeState);
     const [cloudMeta, setCloudMeta] = useState(getCloudMeta);
     const [cloudStatus, setCloudStatus] = useState(() => (getCloudMeta()?.groupId ? 'synced' : 'local')); // 'local' | 'syncing' | 'synced' | 'error'
-    const urlGroupId = getGroupIdFromUrl();
-    const urlMemberId = getMemberIdFromUrl();
-    const urlMemberToken = getMemberTokenFromUrl();
+    const [urlGroupId] = useState(() => getGroupIdFromUrl());
+    const [urlMemberId] = useState(() => getMemberIdFromUrl());
+    const [urlMemberToken] = useState(() => getMemberTokenFromUrl());
     const isParticipantMode = Boolean(
         urlGroupId && !(cloudMeta?.groupId === urlGroupId && cloudMeta?.organizerToken)
     );
@@ -807,7 +808,11 @@ export default function App() {
             if (!targetGroupId) return;
             try {
                 const orgToken = overrideToken || (cloudMeta?.groupId === targetGroupId ? cloudMeta.organizerToken : '');
-                const remote = await fetchCloudGroup(targetGroupId, orgToken);
+                const memberAuth =
+                    !orgToken && urlMemberId && urlMemberToken
+                        ? { memberId: urlMemberId, inviteToken: urlMemberToken }
+                        : null;
+                const remote = await fetchCloudGroup(targetGroupId, orgToken, memberAuth);
                 if (typeof remote.hasRecoveryPin === 'boolean') {
                     setHasRecoveryPin(remote.hasRecoveryPin);
                 }
@@ -827,7 +832,7 @@ export default function App() {
                 setCloudStatus('local');
             }
         },
-        [cloudMeta, recordSyncedMedia]
+        [cloudMeta, urlMemberId, urlMemberToken, recordSyncedMedia]
     );
 
     useEffect(() => {
@@ -970,24 +975,55 @@ export default function App() {
         return () => clearTimeout(timer);
     }, [isParticipantMode, urlGroupId, cloudMeta?.groupId, state.groupName, state.members.length, handleUploadToCloud]);
 
+    const [rotatingSession, setRotatingSession] = useState(false);
+
     const handleSaveRecoveryPin = async (e) => {
         e.preventDefault();
         const pin = recoveryPinInput.trim();
         if (!cloudMeta?.groupId || !cloudMeta?.organizerToken) return;
-        if (pin.length < 4) {
-            showToast('Recovery PIN or passphrase must be at least 4 characters.', 'warn');
+        if (pin.length < 6) {
+            showToast('Recovery PIN or passphrase must be at least 6 characters.', 'warn');
             return;
         }
         setSavingRecoveryPin(true);
         try {
-            await setOrganizerRecoveryPin(cloudMeta.groupId, cloudMeta.organizerToken, pin);
+            const res = await setOrganizerRecoveryPin(cloudMeta.groupId, cloudMeta.organizerToken, pin, {
+                rotateToken: hasRecoveryPin,
+            });
+            if (res.organizerToken) {
+                const nextMeta = { groupId: cloudMeta.groupId, organizerToken: res.organizerToken };
+                saveCloudMeta(nextMeta);
+                setCloudMeta(nextMeta);
+                if (res.updatedAt) lastSyncedUpdatedAtRef.current = res.updatedAt;
+            }
             setHasRecoveryPin(true);
             setRecoveryPinInput('');
-            showToast('Recovery PIN saved! You can now unlock this group on any device.');
+            showToast(
+                res.organizerToken
+                    ? 'Recovery PIN updated & other organizer devices signed out.'
+                    : 'Recovery PIN saved! You can now unlock this group on any device.'
+            );
         } catch (err) {
             showToast(err.message || 'Could not save recovery PIN.', 'warn');
         } finally {
             setSavingRecoveryPin(false);
+        }
+    };
+
+    const handleRotateOrganizerSession = async () => {
+        if (!cloudMeta?.groupId || !cloudMeta?.organizerToken) return;
+        setRotatingSession(true);
+        try {
+            const res = await rotateOrganizerSession(cloudMeta.groupId, cloudMeta.organizerToken);
+            const nextMeta = { groupId: cloudMeta.groupId, organizerToken: res.organizerToken };
+            saveCloudMeta(nextMeta);
+            setCloudMeta(nextMeta);
+            if (res.updatedAt) lastSyncedUpdatedAtRef.current = res.updatedAt;
+            showToast('Other organizer devices have been signed out.');
+        } catch (err) {
+            showToast(err.message || 'Could not sign out other devices.', 'warn');
+        } finally {
+            setRotatingSession(false);
         }
     };
 
@@ -999,8 +1035,8 @@ export default function App() {
             setUnlockError('Enter the Group ID to recover.');
             return;
         }
-        if (pin.length < 4) {
-            setUnlockError('Enter your 4+ character recovery PIN or passphrase.');
+        if (pin.length < 6) {
+            setUnlockError('Enter your 6+ character recovery PIN or passphrase.');
             return;
         }
         setUnlocking(true);
@@ -3265,29 +3301,39 @@ export default function App() {
                                 <form onSubmit={handleSaveRecoveryPin} className="flex gap-2">
                                     <input
                                         type="password"
-                                        minLength={4}
+                                        minLength={6}
                                         maxLength={64}
-                                        placeholder="4+ char PIN or passphrase"
+                                        placeholder="6+ char PIN or passphrase"
                                         value={recoveryPinInput}
                                         onChange={(e) => setRecoveryPinInput(e.target.value)}
                                         className="flex-1 px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-xs placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-500/30"
                                     />
                                     <button
                                         type="submit"
-                                        disabled={savingRecoveryPin || recoveryPinInput.trim().length < 4}
+                                        disabled={savingRecoveryPin || recoveryPinInput.trim().length < 6}
                                         className="px-3 py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-700 disabled:opacity-50 cursor-pointer shrink-0"
                                     >
                                         {savingRecoveryPin ? 'Saving...' : hasRecoveryPin ? 'Update PIN' : 'Save PIN'}
                                     </button>
                                 </form>
-                                <button
-                                    type="button"
-                                    onClick={() => copyText(joinLink, 'host-link')}
-                                    className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700 hover:underline cursor-pointer"
-                                >
-                                    {copiedKey === 'host-link' ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
-                                    {copiedKey === 'host-link' ? 'Group link copied!' : 'Copy group link for another device'}
-                                </button>
+                                <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                                    <button
+                                        type="button"
+                                        onClick={() => copyText(joinLink, 'host-link')}
+                                        className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700 hover:underline cursor-pointer"
+                                    >
+                                        {copiedKey === 'host-link' ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
+                                        {copiedKey === 'host-link' ? 'Group link copied!' : 'Copy group link for another device'}
+                                    </button>
+                                    <button
+                                        type="button"
+                                        disabled={rotatingSession}
+                                        onClick={handleRotateOrganizerSession}
+                                        className="text-[11px] font-semibold text-slate-600 hover:text-rose-600 hover:underline disabled:opacity-50 cursor-pointer"
+                                    >
+                                        {rotatingSession ? 'Signing out...' : 'Sign out other devices'}
+                                    </button>
+                                </div>
                             </div>
                         ) : (
                             <form onSubmit={(e) => handleUnlockOrganizer(e, unlockGroupIdInput)} className="pt-2.5 border-t border-slate-200 space-y-2">
@@ -3311,7 +3357,7 @@ export default function App() {
                                 {unlockError && <p className="text-[11px] text-rose-600 font-medium">{unlockError}</p>}
                                 <button
                                     type="submit"
-                                    disabled={unlocking || !unlockGroupIdInput.trim() || unlockPinInput.trim().length < 4}
+                                    disabled={unlocking || !unlockGroupIdInput.trim() || unlockPinInput.trim().length < 6}
                                     className="w-full py-1.5 rounded-lg bg-slate-800 text-white text-xs font-semibold hover:bg-slate-900 disabled:opacity-50 cursor-pointer"
                                 >
                                     {unlocking ? 'Unlocking...' : 'Unlock Organizer Controls'}
@@ -3382,7 +3428,7 @@ export default function App() {
                                 </button>
                                 <button
                                     type="submit"
-                                    disabled={unlocking || unlockPinInput.trim().length < 4}
+                                    disabled={unlocking || unlockPinInput.trim().length < 6}
                                     className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-slate-900 text-white text-sm font-semibold hover:bg-slate-800 disabled:opacity-50 cursor-pointer"
                                 >
                                     <Lock className="w-4 h-4" />
