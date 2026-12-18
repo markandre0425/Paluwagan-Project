@@ -1,0 +1,15 @@
+name = "paluwagan"
+compatibility_date = "2026-12-01"
+pages_build_output_dir = "dist"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "paluwagan-db"
+database_id = "5dd80852-9d0e-48d6-a635-0d7e82700a51"
+
+# Optional: Enable R2 once in Cloudflare Dashboard (R2 Object Storage -> Enable),
+# then run `npx wrangler r2 bucket create paluwagan-receipts` and uncomment below.
+# Until then, compressed receipt previews are stored directly in D1.
+# [[r2_buckets]]
+# binding = "RECEIPTS"
+# bucket_name = "paluwagan-receipts"

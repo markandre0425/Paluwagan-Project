@@ -1,0 +1,3217 @@
+import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
+import {
+    Users,
+    Calendar,
+    CheckCircle2,
+    AlertTriangle,
+    ShieldCheck,
+    Copy,
+    Check,
+    Play,
+    RotateCcw,
+    Radio,
+    Lock,
+    Eye,
+    EyeOff,
+    FileText,
+    Send,
+    Plus,
+    Trash2,
+    Settings,
+    Sparkles,
+    ArrowRight,
+    X,
+    QrCode,
+    Award,
+    RefreshCw,
+} from 'lucide-react';
+import {
+    getCloudMeta,
+    saveCloudMeta,
+    getGroupIdFromUrl,
+    getMemberIdFromUrl,
+    getMemberTokenFromUrl,
+    generateInviteToken,
+    buildMemberInviteUrl,
+    createCloudGroup,
+    fetchCloudGroup,
+    syncCloudGroup,
+    submitMemberAction,
+    setOrganizerRecoveryPin,
+    unlockOrganizerWithPin,
+    uploadReceiptToR2,
+} from './lib/cloudflareApi.js';
+
+// --- STORAGE KEY ---
+const STORAGE_KEY = 'paluwagan_ledger_ph_v4';
+
+// --- DETERMINISTIC SEEDED PRNG (xmur3 + Mulberry32) ---
+function xmur3(str) {
+    let h = 1779033703 ^ str.length;
+    for (let i = 0; i < str.length; i++) {
+        h = Math.imul(h ^ str.charCodeAt(i), 3432918353);
+        h = (h << 13) | (h >>> 19);
+    }
+    return function () {
+        h = Math.imul(h ^ (h >>> 16), 2246822507);
+        h = Math.imul(h ^ (h >>> 13), 3266489909);
+        return (h ^= h >>> 16) >>> 0;
+    };
+}
+
+function mulberry32(a) {
+    return function () {
+        let t = (a += 0x6d2b79f5);
+        t = Math.imul(t ^ (t >>> 15), t | 1);
+        t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+        return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+}
+
+function seededShuffle(list, seedStr) {
+    const safeSeed = String(seedStr || 'SEED-DEFAULT');
+    const seed = xmur3(safeSeed)();
+    const rand = mulberry32(seed);
+    const arr = [...list];
+    for (let i = arr.length - 1; i > 0; i--) {
+        const j = Math.floor(rand() * (i + 1));
+        [arr[i], arr[j]] = [arr[j], arr[i]];
+    }
+    return arr;
+}
+
+function generateSeedCode() {
+    const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+    let suffix = '';
+    for (let i = 0; i < 4; i++) {
+        suffix += chars[Math.floor(Math.random() * chars.length)];
+    }
+    return `SEED-${new Date().getFullYear()}-${suffix}`;
+}
+
+function getShortHash(seedStr) {
+    const h = xmur3(`sha256:${String(seedStr || '')}`)();
+    return h.toString(16).toUpperCase().padStart(8, '0').slice(0, 8);
+}
+
+// --- FORMATTERS ---
+function formatPHP(amount) {
+    const num = Number(amount);
+    const safe = Number.isFinite(num) ? num : 0;
+    return new Intl.NumberFormat('en-PH', {
+        style: 'currency',
+        currency: 'PHP',
+        minimumFractionDigits: 0,
+        maximumFractionDigits: 2,
+    }).format(safe);
+}
+
+function formatCountdownHMS(ms) {
+    const safeMs = Number.isFinite(ms) ? Math.max(0, ms) : 0;
+    const totalSec = Math.floor(safeMs / 1000);
+    const hrs = String(Math.floor(totalSec / 3600)).padStart(2, '0');
+    const mins = String(Math.floor((totalSec % 3600) / 60)).padStart(2, '0');
+    const secs = String(totalSec % 60).padStart(2, '0');
+    return `${hrs}:${mins}:${secs}`;
+}
+
+function nowTimestamp() {
+    return new Date().toLocaleString('en-PH', {
+        month: 'short',
+        day: '2-digit',
+        year: 'numeric',
+        hour: 'numeric',
+        minute: '2-digit',
+    });
+}
+
+function getRoundDate(startDateStr, schedule, roundIndex) {
+    const base = startDateStr ? new Date(`${startDateStr}T00:00:00`) : new Date();
+    if (Number.isNaN(base.getTime())) return 'TBD';
+    if (roundIndex > 0) {
+        if (schedule === 'Daily') {
+            base.setDate(base.getDate() + roundIndex);
+        } else if (schedule === 'Weekly') {
+            base.setDate(base.getDate() + roundIndex * 7);
+        } else if (schedule === '15th/30th Semi-Monthly') {
+            let year = base.getFullYear();
+            let month = base.getMonth();
+            let day = base.getDate();
+            for (let step = 0; step < roundIndex; step++) {
+                if (day < 15) {
+                    day = 15;
+                } else if (day < 28) {
+                    const lastDay = new Date(year, month + 1, 0).getDate();
+                    day = Math.min(30, lastDay);
+                } else {
+                    month += 1;
+                    if (month > 11) {
+                        month = 0;
+                        year += 1;
+                    }
+                    day = 15;
+                }
+            }
+            base.setFullYear(year, month, day);
+        } else {
+            const targetDay = base.getDate();
+            base.setDate(1);
+            base.setMonth(base.getMonth() + roundIndex);
+            const lastDay = new Date(base.getFullYear(), base.getMonth() + 1, 0).getDate();
+            base.setDate(Math.min(targetDay, lastDay));
+        }
+    }
+    return base.toLocaleDateString('en-PH', {
+        month: 'short',
+        day: '2-digit',
+        year: 'numeric',
+    });
+}
+
+function computeLateFee(payment, contribution, rules, maxFeeCap) {
+    if (!rules?.lateFeeEnabled || payment?.waived) return 0;
+    if (payment?.status !== 'Late' && payment?.status !== 'Delinquent') return 0;
+    const baseFee =
+        rules.feeType === 'percent'
+            ? Math.round((Number(contribution || 0) * Number(rules.feeAmount || 0)) / 100)
+            : Number(rules.feeAmount || 0);
+    if (payment.status === 'Delinquent') {
+        const raw = Number(payment.lateFee || 0) > 0 ? Math.max(Number(payment.lateFee), baseFee) : maxFeeCap;
+        return Math.min(raw, maxFeeCap);
+    }
+    return Math.min(baseFee, maxFeeCap);
+}
+
+function maskName(fullName, slotNum) {
+    if (!fullName) return `Slot #${slotNum}`;
+    const parts = fullName.trim().split(/\s+/);
+    const first = parts[0] || '';
+    const last = parts[parts.length - 1] || '';
+    const maskedFirst = `${first.charAt(0)}***`;
+    const maskedLast = parts.length > 1 ? ` ${last.charAt(0)}.` : '';
+    return `${maskedFirst}${maskedLast} (Slot #${slotNum})`;
+}
+
+function getInitials(name) {
+    if (!name) return '??';
+    return name
+        .trim()
+        .split(/\s+/)
+        .map((p) => p[0])
+        .join('')
+        .toUpperCase()
+        .slice(0, 2);
+}
+
+const LANE_COLORS = [
+    '#059669', // emerald-600
+    '#0f766e', // teal-700
+    '#0284c7', // sky-600
+    '#334155', // slate-700
+    '#d97706', // amber-600
+    '#4f46e5', // indigo-600
+    '#0d9488', // teal-600
+    '#475569', // slate-600
+];
+
+// --- DEFAULT EMPTY STATE ---
+function createInitialState() {
+    const today = new Date().toISOString().slice(0, 10);
+    return {
+        groupName: '',
+        contribution: 0,
+        schedule: '15th/30th Semi-Monthly',
+        startDate: today,
+        organizerName: '',
+        gcashNumber: '',
+        mayaNumber: '',
+        rules: {
+            lateFeeEnabled: false,
+            feeType: 'fixed',
+            feeAmount: '',
+            graceDays: '',
+            capPercent: '',
+            destination: 'Group Buffer Fund',
+        },
+        members: [],
+        draw: {
+            seed: '',
+            mode: 'wheel',
+            drawnAt: null,
+            status: 'Pending Confirmation', // 'Pending Confirmation' | 'Locked'
+            order: [],
+        },
+        liveRoom: {
+            status: 'Scheduled', // 'Scheduled' | 'Live Now' | 'Draw Complete'
+            scheduledAt: 0,
+            viewerIds: [],
+            reactions: { '🔥': 0, '👏': 0, '🍀': 0, '😂': 0 },
+        },
+        payments: {},
+        auditLog: [],
+    };
+}
+
+function loadSafeState() {
+    const defaults = createInitialState();
+    try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (!raw) return defaults;
+        const parsed = JSON.parse(raw);
+        if (!parsed || typeof parsed !== 'object') return defaults;
+
+        const members = Array.isArray(parsed.members) ? parsed.members : defaults.members;
+        const drawOrder =
+            parsed.draw && Array.isArray(parsed.draw.order)
+                ? parsed.draw.order
+                : members.map((m) => m.id);
+
+        return {
+            ...defaults,
+            ...parsed,
+            rules: { ...defaults.rules, ...(parsed.rules || {}) },
+            draw: { ...defaults.draw, ...(parsed.draw || {}), order: drawOrder },
+            liveRoom: {
+                ...defaults.liveRoom,
+                ...(parsed.liveRoom || {}),
+                viewerIds: Array.isArray(parsed.liveRoom?.viewerIds)
+                    ? parsed.liveRoom.viewerIds
+                    : defaults.liveRoom.viewerIds,
+                reactions: { ...defaults.liveRoom.reactions, ...(parsed.liveRoom?.reactions || {}) },
+            },
+            members,
+            payments: parsed.payments && typeof parsed.payments === 'object' ? parsed.payments : defaults.payments,
+            auditLog: Array.isArray(parsed.auditLog) ? parsed.auditLog : defaults.auditLog,
+        };
+    } catch {
+        return defaults;
+    }
+}
+
+// --- STATUS BADGE ---
+function StatusBadge({ status }) {
+    const styles = {
+        Paid: 'bg-emerald-50 text-emerald-700 border-emerald-200',
+        'For Verification': 'bg-amber-50 text-amber-800 border-amber-300',
+        Unpaid: 'bg-slate-100 text-slate-700 border-slate-200',
+        Late: 'bg-amber-100 text-amber-900 border-amber-300',
+        Delinquent: 'bg-rose-50 text-rose-700 border-rose-200',
+    };
+    const dot = {
+        Paid: 'bg-emerald-500',
+        'For Verification': 'bg-amber-500',
+        Unpaid: 'bg-slate-400',
+        Late: 'bg-amber-600',
+        Delinquent: 'bg-rose-500',
+    };
+    return (
+        <span
+            className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-medium border whitespace-nowrap ${styles[status] || styles.Unpaid
+                }`}
+        >
+            <span className={`w-1.5 h-1.5 rounded-full ${dot[status] || dot.Unpaid}`} />
+            {status}
+        </span>
+    );
+}
+
+// --- MODAL ---
+function Modal({ open, onClose, title, children, maxWidth = 'max-w-lg' }) {
+    useEffect(() => {
+        if (!open) return;
+        const handleKey = (e) => {
+            if (e.key === 'Escape') onClose();
+        };
+        window.addEventListener('keydown', handleKey);
+        return () => window.removeEventListener('keydown', handleKey);
+    }, [open, onClose]);
+
+    if (!open) return null;
+    return (
+        <div
+            className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-sm"
+            role="dialog"
+            aria-modal="true"
+            aria-label={title}
+            onClick={onClose}
+        >
+            <div
+                className={`w-full ${maxWidth} bg-white rounded-2xl shadow-xl border border-slate-200 overflow-hidden max-h-[90vh] flex flex-col`}
+                onClick={(e) => e.stopPropagation()}
+            >
+                <div className="flex items-center justify-between px-5 py-4 border-b border-slate-100">
+                    <h3 className="text-base font-semibold text-slate-900">{title}</h3>
+                    <button
+                        type="button"
+                        onClick={onClose}
+                        aria-label="Close modal"
+                        className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 focus:outline-none focus:ring-2 focus:ring-emerald-500/40 cursor-pointer"
+                    >
+                        <X className="w-5 h-5" />
+                    </button>
+                </div>
+                <div className="overflow-y-auto p-5">{children}</div>
+            </div>
+        </div>
+    );
+}
+
+// --- CRISP INLINE SVG QR CODE ---
+function PaymentQR({ label = 'GCash / Maya / InstaPay' }) {
+    return (
+        <div className="flex flex-col items-center">
+            <div className="p-3 bg-white border-2 border-slate-900 rounded-2xl shadow-sm">
+                <svg width="136" height="136" viewBox="0 0 29 29" role="img" aria-label={label} className="block">
+                    <rect width="29" height="29" fill="#ffffff" />
+                    <path d="M1 1h7v7H1V1zm1 1v5h5V2H2zm1 1h3v3H3V3z" fill="#0f172a" />
+                    <path d="M21 1h7v7h-7V1zm1 1v5h5V2h-5zm1 1h3v3h-3V3z" fill="#0f172a" />
+                    <path d="M1 21h7v7H1v-7zm1 1v5h5v-5H2zm1 1h3v3H3v-3z" fill="#0f172a" />
+                    <rect x="9" y="2" width="2" height="1" fill="#0f172a" />
+                    <rect x="13" y="1" width="1" height="2" fill="#0f172a" />
+                    <rect x="15" y="2" width="2" height="2" fill="#0f172a" />
+                    <rect x="18" y="1" width="1" height="3" fill="#0f172a" />
+                    <rect x="10" y="5" width="3" height="2" fill="#0f172a" />
+                    <rect x="14" y="6" width="2" height="1" fill="#0f172a" />
+                    <rect x="17" y="5" width="3" height="2" fill="#0f172a" />
+                    <rect x="2" y="10" width="2" height="2" fill="#0f172a" />
+                    <rect x="5" y="9" width="2" height="3" fill="#0f172a" />
+                    <rect x="8" y="10" width="1" height="2" fill="#0f172a" />
+                    <rect x="10" y="9" width="2" height="2" fill="#0f172a" />
+                    <rect x="17" y="9" width="2" height="2" fill="#0f172a" />
+                    <rect x="21" y="10" width="3" height="1" fill="#0f172a" />
+                    <rect x="25" y="9" width="2" height="3" fill="#0f172a" />
+                    <rect x="1" y="14" width="3" height="1" fill="#0f172a" />
+                    <rect x="5" y="13" width="1" height="3" fill="#0f172a" />
+                    <rect x="8" y="14" width="2" height="2" fill="#0f172a" />
+                    <rect x="19" y="13" width="2" height="2" fill="#0f172a" />
+                    <rect x="22" y="14" width="2" height="1" fill="#0f172a" />
+                    <rect x="26" y="13" width="2" height="2" fill="#0f172a" />
+                    <rect x="2" y="17" width="2" height="2" fill="#0f172a" />
+                    <rect x="6" y="18" width="2" height="1" fill="#0f172a" />
+                    <rect x="10" y="18" width="2" height="2" fill="#0f172a" />
+                    <rect x="13" y="19" width="3" height="1" fill="#0f172a" />
+                    <rect x="17" y="18" width="2" height="2" fill="#0f172a" />
+                    <rect x="21" y="17" width="2" height="2" fill="#0f172a" />
+                    <rect x="24" y="18" width="3" height="2" fill="#0f172a" />
+                    <rect x="10" y="22" width="1" height="3" fill="#0f172a" />
+                    <rect x="12" y="21" width="3" height="2" fill="#0f172a" />
+                    <rect x="16" y="22" width="2" height="1" fill="#0f172a" />
+                    <rect x="19" y="21" width="2" height="3" fill="#0f172a" />
+                    <rect x="22" y="22" width="2" height="2" fill="#0f172a" />
+                    <rect x="25" y="21" width="2" height="2" fill="#0f172a" />
+                    <rect x="10" y="26" width="2" height="2" fill="#0f172a" />
+                    <rect x="13" y="25" width="2" height="2" fill="#0f172a" />
+                    <rect x="16" y="26" width="3" height="2" fill="#0f172a" />
+                    <rect x="21" y="26" width="2" height="1" fill="#0f172a" />
+                    <rect x="24" y="25" width="3" height="3" fill="#0f172a" />
+                    <rect x="11.5" y="11.5" width="6" height="6" rx="1.2" fill="#059669" />
+                    <path d="M13 14.5l1 1 2.2-2.2" stroke="#ffffff" strokeWidth="0.9" fill="none" strokeLinecap="round" strokeLinejoin="round" />
+                </svg>
+            </div>
+            <span className="mt-2 text-xs font-medium text-slate-500 flex items-center gap-1">
+                <QrCode className="w-3.5 h-3.5 text-emerald-600" />
+                {label}
+            </span>
+        </div>
+    );
+}
+
+// --- INLINE SVG SPINNING WHEEL ---
+function SpinningWheel({ members, rotation, reducedMotion }) {
+    if (!members || members.length < 2) {
+        return (
+            <div className="py-12 text-center text-sm text-slate-500">
+                Add at least 2 members to spin the wheel.
+            </div>
+        );
+    }
+    const count = members.length;
+    const cx = 135;
+    const cy = 135;
+    const r = 122;
+    const sliceAngle = 360 / count;
+
+    const describeArc = (idx) => {
+        const startAngle = (idx * sliceAngle - 90) * (Math.PI / 180);
+        const endAngle = ((idx + 1) * sliceAngle - 90) * (Math.PI / 180);
+        const x1 = cx + r * Math.cos(startAngle);
+        const y1 = cy + r * Math.sin(startAngle);
+        const x2 = cx + r * Math.cos(endAngle);
+        const y2 = cy + r * Math.sin(endAngle);
+        const largeArc = sliceAngle > 180 ? 1 : 0;
+        return `M ${cx} ${cy} L ${x1} ${y1} A ${r} ${r} 0 ${largeArc} 1 ${x2} ${y2} Z`;
+    };
+
+    return (
+        <div className="relative flex flex-col items-center justify-center py-2">
+            <div className="z-10 -mb-2.5 w-0 h-0 border-l-[10px] border-l-transparent border-r-[10px] border-r-transparent border-t-[16px] border-t-slate-900 drop-shadow-sm" />
+            <svg
+                width="270"
+                height="270"
+                viewBox="0 0 270 270"
+                className="drop-shadow-sm max-w-full h-auto"
+                style={{
+                    transform: `rotate(${rotation}deg)`,
+                    transition: reducedMotion ? 'transform 0.15s linear' : 'transform 2.8s cubic-bezier(0.16, 1, 0.3, 1)',
+                }}
+            >
+                {members.map((m, idx) => {
+                    const midAngle = (idx * sliceAngle + sliceAngle / 2 - 90) * (Math.PI / 180);
+                    const tx = cx + r * 0.63 * Math.cos(midAngle);
+                    const ty = cy + r * 0.63 * Math.sin(midAngle);
+                    const textRot = idx * sliceAngle + sliceAngle / 2;
+                    return (
+                        <g key={m.id}>
+                            <path
+                                d={describeArc(idx)}
+                                fill={LANE_COLORS[idx % LANE_COLORS.length]}
+                                stroke="#ffffff"
+                                strokeWidth="2"
+                            />
+                            <text
+                                x={tx}
+                                y={ty}
+                                fill="#ffffff"
+                                fontSize="11"
+                                fontWeight="700"
+                                textAnchor="middle"
+                                dominantBaseline="middle"
+                                transform={`rotate(${textRot}, ${tx}, ${ty})`}
+                            >
+                                {m.name.split(' ')[0]}
+                            </text>
+                        </g>
+                    );
+                })}
+                <circle cx={cx} cy={cy} r="23" fill="#0f172a" stroke="#ffffff" strokeWidth="3" />
+                <text x={cx} y={cy} fill="#ffffff" fontSize="9" fontWeight="700" textAnchor="middle" dominantBaseline="middle">
+                    PH
+                </text>
+            </svg>
+        </div>
+    );
+}
+
+// --- DUCK RACE LANES ---
+function DuckRaceTrack({ members, duckProgress, finishedRanks }) {
+    if (!members || members.length < 2) {
+        return (
+            <div className="py-12 text-center text-sm text-slate-500">
+                Add at least 2 members in Draw &amp; Setup to run the Duck Race.
+            </div>
+        );
+    }
+    return (
+        <div className="space-y-3 py-1">
+            {members.map((m, idx) => {
+                const pct = Math.min(100, Math.max(0, duckProgress[m.id] ?? 0));
+                const rank = finishedRanks[m.id];
+                return (
+                    <div key={m.id} className="space-y-1">
+                        <div className="flex items-center justify-between text-xs">
+                            <span className="font-semibold text-slate-800">{m.name}</span>
+                            {rank ? (
+                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-bold tabular-nums">
+                                    <Award className="w-3 h-3" /> #{rank}
+                                </span>
+                            ) : (
+                                <span className="text-slate-400 tabular-nums">{Math.round(pct)}%</span>
+                            )}
+                        </div>
+                        <div className="relative h-9 rounded-full bg-sky-100/80 border border-sky-200 overflow-hidden px-1">
+                            {/* Finish Line */}
+                            <div
+                                className="absolute right-2 top-0 bottom-0 w-1.5 bg-slate-900/20"
+                                aria-hidden="true"
+                            />
+                            {/* Progress Fill */}
+                            <div
+                                className="absolute left-0 top-0 bottom-0 opacity-20 rounded-full"
+                                style={{
+                                    width: `${pct}%`,
+                                    backgroundColor: LANE_COLORS[idx % LANE_COLORS.length],
+                                }}
+                            />
+                            {/* Duck Badge */}
+                            <div
+                                className="absolute top-1/2 -translate-y-1/2 flex items-center justify-center w-8 h-8 rounded-full shadow-sm border-2 border-white text-sm select-none"
+                                style={{
+                                    left: `calc(${pct * 0.88}% + 2px)`,
+                                    backgroundColor: LANE_COLORS[idx % LANE_COLORS.length],
+                                }}
+                                aria-label={`${m.name} duck at ${Math.round(pct)}%`}
+                            >
+                                <span role="img" aria-hidden="true">🦆</span>
+                            </div>
+                        </div>
+                    </div>
+                );
+            })}
+        </div>
+    );
+}
+
+// --- MAIN APP ---
+export default function App() {
+    const [state, setState] = useState(loadSafeState);
+    const [cloudMeta, setCloudMeta] = useState(getCloudMeta);
+    const [cloudStatus, setCloudStatus] = useState(() => (getCloudMeta()?.groupId ? 'synced' : 'local')); // 'local' | 'syncing' | 'synced' | 'error'
+    const urlGroupId = getGroupIdFromUrl();
+    const urlMemberId = getMemberIdFromUrl();
+    const urlMemberToken = getMemberTokenFromUrl();
+    const isParticipantMode = Boolean(
+        urlGroupId && !(cloudMeta?.groupId === urlGroupId && cloudMeta?.organizerToken)
+    );
+    const [activeTab, setActiveTab] = useState(() =>
+        urlMemberId || isParticipantMode ? 'member' : loadSafeState().members.length === 0 ? 'draw' : 'live'
+    ); // 'live' | 'draw' | 'ledger' | 'member'
+    const [roomRole, setRoomRole] = useState(() => (isParticipantMode ? 'viewer' : 'host')); // 'host' | 'viewer'
+    const [selectedRound, setSelectedRound] = useState(1);
+    const [newMemberName, setNewMemberName] = useState('');
+    const [nowMs, setNowMs] = useState(() => Date.now());
+
+    // Reduced motion detection
+    const [reducedMotion, setReducedMotion] = useState(false);
+    useEffect(() => {
+        if (typeof window === 'undefined' || !window.matchMedia) return;
+        const mq = window.matchMedia('(prefers-reduced-motion: reduce)');
+        setReducedMotion(mq.matches);
+        const handler = (e) => setReducedMotion(e.matches);
+        mq.addEventListener?.('change', handler);
+        return () => mq.removeEventListener?.('change', handler);
+    }, []);
+
+    // Draw animation states
+    const [drawMode, setDrawMode] = useState(() => state.draw.mode || 'wheel');
+    const [wheelRotation, setWheelRotation] = useState(0);
+    const [duckProgress, setDuckProgress] = useState({});
+    const [finishedRanks, setFinishedRanks] = useState({});
+    const [isAnimating, setIsAnimating] = useState(false);
+
+    // Refs for clean timer / RAF cancellation
+    const rafRef = useRef(null);
+    const timersRef = useRef([]);
+    const toastTimerRef = useRef(null);
+
+    const clearAnimations = useCallback(() => {
+        if (rafRef.current) {
+            cancelAnimationFrame(rafRef.current);
+            rafRef.current = null;
+        }
+        timersRef.current.forEach((id) => clearTimeout(id));
+        timersRef.current = [];
+    }, []);
+
+    useEffect(() => {
+        return () => {
+            clearAnimations();
+            if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+        };
+    }, [clearAnimations]);
+
+    // 1-second ticker for countdown
+    useEffect(() => {
+        const id = setInterval(() => setNowMs(Date.now()), 1000);
+        return () => clearInterval(id);
+    }, []);
+
+    // Persist to localStorage (warn once if quota exceeded)
+    const quotaWarnedRef = useRef(false);
+    useEffect(() => {
+        try {
+            localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+            quotaWarnedRef.current = false;
+        } catch {
+            if (!quotaWarnedRef.current) {
+                quotaWarnedRef.current = true;
+                setToast({ message: 'Browser storage full — recent changes may not persist.', tone: 'warn' });
+            }
+        }
+    }, [state]);
+
+    // Modals
+    const [showSettingsModal, setShowSettingsModal] = useState(false);
+    const [hasRecoveryPin, setHasRecoveryPin] = useState(false);
+    const [recoveryPinInput, setRecoveryPinInput] = useState('');
+    const [savingRecoveryPin, setSavingRecoveryPin] = useState(false);
+    const [showUnlockModal, setShowUnlockModal] = useState(false);
+    const [unlockGroupIdInput, setUnlockGroupIdInput] = useState('');
+    const [unlockPinInput, setUnlockPinInput] = useState('');
+    const [unlockError, setUnlockError] = useState('');
+    const [unlocking, setUnlocking] = useState(false);
+    const [reviewTarget, setReviewTarget] = useState(null);
+    const [waiveTarget, setWaiveTarget] = useState(null);
+    const [waiveReason, setWaiveReason] = useState('');
+    const [reminderTarget, setReminderTarget] = useState(null);
+    const [statementMember, setStatementMember] = useState(null);
+
+    // Member Link tab states
+    const [previewMemberId, setPreviewMemberId] = useState('');
+    const [maskNames, setMaskNames] = useState(false);
+    const [confirmChecked, setConfirmChecked] = useState(false);
+    const [payRound, setPayRound] = useState(1);
+    const [payRef, setPayRef] = useState('');
+    const [payProofPreview, setPayProofPreview] = useState(null);
+    const [copiedKey, setCopiedKey] = useState(null);
+
+    // Toast
+    const [toast, setToast] = useState(null);
+    const showToast = useCallback((message, tone = 'success') => {
+        setToast({ message, tone });
+        if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+        toastTimerRef.current = setTimeout(() => setToast(null), 3200);
+    }, []);
+
+    const copyText = useCallback(
+        async (text, key) => {
+            try {
+                await navigator.clipboard.writeText(text);
+            } catch {
+                const ta = document.createElement('textarea');
+                ta.value = text;
+                document.body.appendChild(ta);
+                ta.select();
+                document.execCommand('copy');
+                document.body.removeChild(ta);
+            }
+            setCopiedKey(key);
+            const t = setTimeout(() => setCopiedKey(null), 1800);
+            timersRef.current.push(t);
+            showToast('Copied to clipboard');
+        },
+        [showToast]
+    );
+
+    // Derived values
+    const orderedMembers = useMemo(() => {
+        const byId = Object.fromEntries(state.members.map((m) => [m.id, m]));
+        const mapped = (state.draw.order || []).map((id) => byId[id]).filter(Boolean);
+        const missing = state.members.filter((m) => !(state.draw.order || []).includes(m.id));
+        return [...mapped, ...missing].map((m, idx) => ({ ...m, slot: idx + 1 }));
+    }, [state.members, state.draw.order]);
+
+    const totalRounds = Math.max(1, orderedMembers.length);
+    const rounds = useMemo(() => Array.from({ length: totalRounds }, (_, i) => i + 1), [totalRounds]);
+    const poolPerRound = Number(state.contribution || 0) * state.members.length;
+    const maxFeeCap = Math.round((Number(state.contribution || 0) * Number(state.rules.capPercent || 15)) / 100);
+    const confirmedCount = orderedMembers.filter((m) => m.confirmed).length;
+    const countdownMs = Math.max(0, (state.liveRoom.scheduledAt || 0) - nowMs);
+    const activeGroupId = getGroupIdFromUrl() || cloudMeta?.groupId || null;
+    const joinLink =
+        typeof window !== 'undefined'
+            ? activeGroupId
+                ? `${window.location.origin}${window.location.pathname}?g=${encodeURIComponent(activeGroupId)}`
+                : window.location.href
+            : '';
+    const isDrawLocked = state.draw.status === 'Locked';
+
+    // Hydrate from Cloudflare D1 when opened with ?g=<groupId> (and poll every 10s in Participant Mode)
+    const refreshFromCloud = useCallback(
+        async (targetGroupId, overrideToken = '') => {
+            if (!targetGroupId) return;
+            try {
+                const orgToken = overrideToken || (cloudMeta?.groupId === targetGroupId ? cloudMeta.organizerToken : '');
+                const remote = await fetchCloudGroup(targetGroupId, orgToken);
+                if (typeof remote.hasRecoveryPin === 'boolean') {
+                    setHasRecoveryPin(remote.hasRecoveryPin);
+                }
+                setState((prev) => ({
+                    ...prev,
+                    ...remote,
+                    rules: { ...prev.rules, ...(remote.rules || {}) },
+                    draw: { ...prev.draw, ...(remote.draw || {}) },
+                    liveRoom: { ...prev.liveRoom, ...(remote.liveRoom || {}) },
+                }));
+                setCloudStatus('synced');
+            } catch {
+                setCloudStatus('local');
+            }
+        },
+        [cloudMeta]
+    );
+
+    useEffect(() => {
+        if (urlMemberId) setPreviewMemberId(urlMemberId);
+        if (!urlGroupId) return;
+        setCloudStatus('syncing');
+        refreshFromCloud(urlGroupId);
+        if (!isParticipantMode) return;
+        const pollId = setInterval(() => refreshFromCloud(urlGroupId), 10000);
+        return () => clearInterval(pollId);
+    }, [urlGroupId, urlMemberId, isParticipantMode, refreshFromCloud]);
+
+    // Debounced auto-sync to Cloudflare D1 when connected as organizer
+    useEffect(() => {
+        if (isParticipantMode || !cloudMeta?.groupId || !cloudMeta?.organizerToken) return;
+        const timer = setTimeout(() => {
+            setCloudStatus('syncing');
+            syncCloudGroup(cloudMeta.groupId, cloudMeta.organizerToken, state)
+                .then(() => setCloudStatus('synced'))
+                .catch(() => setCloudStatus('error'));
+        }, 650);
+        return () => clearTimeout(timer);
+    }, [state, cloudMeta, isParticipantMode]);
+
+    const uploadInFlightRef = useRef(false);
+    const autoUploadCooldownUntilRef = useRef(0);
+
+    const handleUploadToCloud = useCallback(async ({ silent = false } = {}) => {
+        if (uploadInFlightRef.current || cloudMeta?.groupId) return;
+        uploadInFlightRef.current = true;
+        setCloudStatus('syncing');
+        try {
+            const meta = await createCloudGroup(state);
+            await syncCloudGroup(meta.groupId, meta.organizerToken, state);
+            saveCloudMeta(meta);
+            setCloudMeta(meta);
+            setCloudStatus('synced');
+            if (typeof window !== 'undefined') {
+                const nextUrl = `${window.location.pathname}?g=${encodeURIComponent(meta.groupId)}`;
+                window.history.replaceState({}, '', nextUrl);
+            }
+            showToast(silent ? 'Group synced to cloud automatically.' : 'Uploaded to cloud! Shareable link is ready.');
+        } catch (err) {
+            autoUploadCooldownUntilRef.current = Date.now() + 15_000;
+            setCloudStatus('error');
+            if (!silent) {
+                showToast(err?.message || 'Cloud sync unavailable right now. Changes stay saved locally.', 'warn');
+            }
+        } finally {
+            uploadInFlightRef.current = false;
+        }
+    }, [cloudMeta?.groupId, state, showToast]);
+
+    // Auto-upload to cloud once organizer adds a group name + at least 2 members (single-flight + 15s failure cooldown)
+    useEffect(() => {
+        if (isParticipantMode || urlGroupId || cloudMeta?.groupId) return;
+        if (state.groupName.trim().length < 2 || state.members.length < 2) return;
+        if (Date.now() < autoUploadCooldownUntilRef.current) return;
+        const timer = setTimeout(() => {
+            handleUploadToCloud({ silent: true });
+        }, 1200);
+        return () => clearTimeout(timer);
+    }, [isParticipantMode, urlGroupId, cloudMeta?.groupId, state.groupName, state.members.length, handleUploadToCloud]);
+
+    const handleSaveRecoveryPin = async (e) => {
+        e.preventDefault();
+        const pin = recoveryPinInput.trim();
+        if (!cloudMeta?.groupId || !cloudMeta?.organizerToken) return;
+        if (pin.length < 4) {
+            showToast('Recovery PIN or passphrase must be at least 4 characters.', 'warn');
+            return;
+        }
+        setSavingRecoveryPin(true);
+        try {
+            await setOrganizerRecoveryPin(cloudMeta.groupId, cloudMeta.organizerToken, pin);
+            setHasRecoveryPin(true);
+            setRecoveryPinInput('');
+            showToast('Recovery PIN saved! You can now unlock this group on any device.');
+        } catch (err) {
+            showToast(err.message || 'Could not save recovery PIN.', 'warn');
+        } finally {
+            setSavingRecoveryPin(false);
+        }
+    };
+
+    const handleUnlockOrganizer = async (e, explicitGroupId = '') => {
+        e.preventDefault();
+        const targetId = (explicitGroupId || activeGroupId || unlockGroupIdInput).trim();
+        const pin = unlockPinInput.trim();
+        if (!targetId) {
+            setUnlockError('Enter the Group ID to recover.');
+            return;
+        }
+        if (pin.length < 4) {
+            setUnlockError('Enter your 4+ character recovery PIN or passphrase.');
+            return;
+        }
+        setUnlocking(true);
+        setUnlockError('');
+        try {
+            const res = await unlockOrganizerWithPin(targetId, pin);
+            const nextMeta = { groupId: res.groupId, organizerToken: res.organizerToken };
+            saveCloudMeta(nextMeta);
+            setCloudMeta(nextMeta);
+            if (typeof window !== 'undefined') {
+                const nextUrl = `${window.location.pathname}?g=${encodeURIComponent(res.groupId)}`;
+                window.history.replaceState({}, '', nextUrl);
+            }
+            await refreshFromCloud(res.groupId, res.organizerToken);
+            setRoomRole('host');
+            setActiveTab('ledger');
+            setShowUnlockModal(false);
+            setShowSettingsModal(false);
+            setUnlockPinInput('');
+            setUnlockGroupIdInput('');
+            showToast('Organizer access unlocked on this device!');
+        } catch (err) {
+            setUnlockError(err.message || 'Incorrect recovery PIN or passphrase.');
+        } finally {
+            setUnlocking(false);
+        }
+    };
+
+    // Keep selected rounds in valid bounds when member count changes
+    useEffect(() => {
+        if (selectedRound > totalRounds) setSelectedRound(totalRounds);
+        if (payRound > totalRounds) setPayRound(totalRounds);
+    }, [totalRounds, selectedRound, payRound]);
+
+    const getPayment = useCallback(
+        (round, memberId) =>
+            state.payments[`${round}_${memberId}`] || {
+                status: 'Unpaid',
+                refNumber: '',
+                amount: state.contribution,
+                note: '',
+                submittedAt: '',
+                lateFee: 0,
+                waived: false,
+                waiveReason: '',
+                proofPreview: null,
+            },
+        [state.payments, state.contribution]
+    );
+
+    const roundKpis = useMemo(() => {
+        let collected = 0;
+        let pendingCount = 0;
+        let overdueCount = 0;
+        let overdueAmount = 0;
+        orderedMembers.forEach((m) => {
+            const p = getPayment(selectedRound, m.id);
+            if (p.status === 'Paid') collected += Number(p.amount || state.contribution);
+            if (p.status === 'For Verification') pendingCount += 1;
+            if (p.status === 'Late' || p.status === 'Delinquent') {
+                overdueCount += 1;
+                const fee = computeLateFee(p, state.contribution, state.rules, maxFeeCap);
+                overdueAmount += Number(state.contribution) + fee;
+            }
+        });
+        return { collected, pendingCount, overdueCount, overdueAmount };
+    }, [orderedMembers, selectedRound, getPayment, state.contribution, state.rules, maxFeeCap]);
+
+    const appendLog = (text) => ({
+        id: `a-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        time: nowTimestamp(),
+        text,
+    });
+
+    // --- DETERMINISTIC DRAW ANIMATION (WHEEL + DUCK RACE) ---
+    const executeDraw = useCallback(
+        (seedToUse, modeToUse, isReplay = false) => {
+            if (state.members.length < 2) {
+                showToast('Add at least 2 members first', 'warn');
+                return;
+            }
+            if (!isReplay && state.draw.status === 'Locked') {
+                showToast('Payout order is locked. Only replays are allowed.', 'warn');
+                return;
+            }
+            clearAnimations();
+            setIsAnimating(true);
+
+            const shuffled = seededShuffle(state.members, seedToUse);
+            const nextOrder = shuffled.map((m) => m.id);
+
+            setState((prev) => ({
+                ...prev,
+                liveRoom: { ...prev.liveRoom, status: 'Live Now' },
+                draw: isReplay ? prev.draw : { ...prev.draw, mode: modeToUse, seed: seedToUse },
+            }));
+
+            const finishDraw = () => {
+                setIsAnimating(false);
+                setState((prev) => ({
+                    ...prev,
+                    members: isReplay
+                        ? prev.members
+                        : prev.members.map((m) => ({ ...m, confirmed: false, confirmedAt: null })),
+                    draw: isReplay
+                        ? prev.draw
+                        : {
+                            seed: seedToUse,
+                            mode: modeToUse,
+                            drawnAt: nowTimestamp(),
+                            status: 'Pending Confirmation',
+                            order: nextOrder,
+                        },
+                    liveRoom: { ...prev.liveRoom, status: 'Draw Complete' },
+                    auditLog: isReplay
+                        ? prev.auditLog
+                        : [
+                            appendLog(
+                                `Live ${modeToUse === 'wheel' ? 'Spinning Wheel' : 'Duck Race'} draw completed (Seed: ${seedToUse}).`
+                            ),
+                            ...prev.auditLog,
+                        ],
+                }));
+                showToast(isReplay ? `Replay complete (Seed: ${seedToUse})` : 'Draw complete — awaiting member confirmation');
+            };
+
+            if (modeToUse === 'wheel') {
+                // Align 12 o'clock pointer to Slot #1 winner deterministically
+                const winnerId = isReplay ? (state.draw.order[0] || nextOrder[0]) : nextOrder[0];
+                const winnerIdx = Math.max(0, state.members.findIndex((m) => m.id === winnerId));
+                const sliceAngle = 360 / state.members.length;
+                const winnerCenter = winnerIdx * sliceAngle + sliceAngle / 2;
+                const targetMod = (360 - (winnerCenter % 360)) % 360;
+                setWheelRotation((prev) => {
+                    const currentMod = ((prev % 360) + 360) % 360;
+                    const deltaToTarget = (targetMod - currentMod + 360) % 360;
+                    return prev + 1080 + deltaToTarget;
+                });
+                const duration = reducedMotion ? 220 : 2850;
+                const t = setTimeout(finishDraw, duration);
+                timersRef.current.push(t);
+            } else {
+                // Duck Race via requestAnimationFrame with deterministic finish times matching nextOrder
+                const rankMap = {};
+                nextOrder.forEach((id, idx) => {
+                    rankMap[id] = idx + 1;
+                });
+
+                if (reducedMotion) {
+                    const donePct = {};
+                    state.members.forEach((m) => {
+                        donePct[m.id] = 100;
+                    });
+                    setDuckProgress(donePct);
+                    setFinishedRanks(rankMap);
+                    const t = setTimeout(finishDraw, 200);
+                    timersRef.current.push(t);
+                    return;
+                }
+
+                const baseDuration = 2200;
+                const gapPerRank = 260;
+                const totalDuration = baseDuration + (state.members.length - 1) * gapPerRank;
+                const startTime = performance.now();
+                setFinishedRanks({});
+
+                const step = (now) => {
+                    const elapsed = now - startTime;
+                    const nextPct = {};
+                    const nextRanks = {};
+
+                    state.members.forEach((m) => {
+                        const rank = rankMap[m.id] || 1;
+                        const targetTime = baseDuration + (rank - 1) * gapPerRank;
+                        const tNorm = Math.min(1, elapsed / targetTime);
+                        // Smooth ease with tiny deterministic wave
+                        const wave = tNorm < 1 ? Math.sin(tNorm * Math.PI * 3 + rank) * 2.2 : 0;
+                        const eased = 1 - Math.pow(1 - tNorm, 2.2);
+                        nextPct[m.id] = Math.min(100, Math.max(0, eased * 100 + wave));
+                        if (tNorm >= 1) {
+                            nextRanks[m.id] = rank;
+                        }
+                    });
+
+                    setDuckProgress(nextPct);
+                    setFinishedRanks(nextRanks);
+
+                    if (elapsed < totalDuration + 120) {
+                        rafRef.current = requestAnimationFrame(step);
+                    } else {
+                        rafRef.current = null;
+                        finishDraw();
+                    }
+                };
+
+                rafRef.current = requestAnimationFrame(step);
+            }
+        },
+        [state.members, clearAnimations, reducedMotion, showToast]
+    );
+
+    // --- LIVE ROOM ACTIONS ---
+    const handleCountdownPreset = (seconds) => {
+        setState((prev) => ({
+            ...prev,
+            liveRoom: {
+                ...prev.liveRoom,
+                status: 'Scheduled',
+                scheduledAt: Date.now() + seconds * 1000,
+            },
+        }));
+        showToast(`Countdown set to ${seconds}s`);
+    };
+
+    const handleSimulateJoin = () => {
+        const offline = state.members.find((m) => !state.liveRoom.viewerIds.includes(m.id));
+        if (!offline) {
+            showToast('All members are already watching live');
+            return;
+        }
+        setState((prev) => ({
+            ...prev,
+            liveRoom: {
+                ...prev.liveRoom,
+                viewerIds: [...prev.liveRoom.viewerIds, offline.id],
+            },
+        }));
+        showToast(`${offline.name} joined the Live Draw Room`);
+    };
+
+    const handleReaction = (emoji) => {
+        setState((prev) => ({
+            ...prev,
+            liveRoom: {
+                ...prev.liveRoom,
+                reactions: {
+                    ...prev.liveRoom.reactions,
+                    [emoji]: (prev.liveRoom.reactions[emoji] || 0) + 1,
+                },
+            },
+        }));
+        if (isParticipantMode && activeGroupId) {
+            submitMemberAction(activeGroupId, { action: 'react', emoji }).catch(() => {});
+        }
+    };
+
+    const handleConfirmMember = async (memberId) => {
+        const member = state.members.find((m) => m.id === memberId);
+        if (!member || member.confirmed) return;
+
+        if (isParticipantMode && activeGroupId) {
+            if (!urlMemberToken) {
+                showToast('Use your personal invite link from the organizer to confirm.', 'warn');
+                return;
+            }
+            try {
+                const res = await submitMemberAction(activeGroupId, {
+                    action: 'confirm',
+                    memberId: member.id,
+                    inviteToken: urlMemberToken,
+                });
+                setState((prev) => ({
+                    ...prev,
+                    members: prev.members.map((m) =>
+                        m.id === memberId ? { ...m, confirmed: true, confirmedAt: res.confirmedAt || nowTimestamp() } : m
+                    ),
+                    auditLog: [
+                        appendLog(`${member.name} confirmed assigned slot & late-fee rules.`),
+                        ...prev.auditLog,
+                    ],
+                }));
+                showToast('Slot & rules confirmed!');
+            } catch (err) {
+                showToast(err.message || 'Could not confirm slot', 'warn');
+            }
+            return;
+        }
+
+        setState((prev) => ({
+            ...prev,
+            members: prev.members.map((m) =>
+                m.id === memberId ? { ...m, confirmed: true, confirmedAt: nowTimestamp() } : m
+            ),
+            auditLog: [
+                appendLog(`${member.name} confirmed assigned slot & late-fee rules.`),
+                ...prev.auditLog,
+            ],
+        }));
+        showToast(`${member.name} confirmed slot & rules`);
+    };
+
+    const handleLockOrder = () => {
+        setState((prev) => ({
+            ...prev,
+            draw: { ...prev.draw, status: 'Locked' },
+            auditLog: [
+                appendLog(`Payout order LOCKED & PUBLISHED (${confirmedCount}/${orderedMembers.length} confirmed).`),
+                ...prev.auditLog,
+            ],
+        }));
+        showToast('Payout order locked & published');
+    };
+
+    // --- MEMBER SETUP ACTIONS ---
+    const handleAddMember = () => {
+        const name = newMemberName.trim();
+        if (!name) return;
+        const id = `m-${Date.now()}`;
+        setState((prev) => ({
+            ...prev,
+            members: [
+                ...prev.members,
+                {
+                    id,
+                    name,
+                    inviteToken: generateInviteToken(),
+                    confirmed: false,
+                    confirmedAt: null,
+                    payoutReceived: false,
+                    payoutDate: null,
+                    payoutHeld: false,
+                },
+            ],
+            draw: { ...prev.draw, order: [...prev.draw.order, id] },
+        }));
+        setNewMemberName('');
+        showToast(`${name} added`);
+    };
+
+    const handleCopyMemberInvite = (member) => {
+        if (!activeGroupId) {
+            showToast('Upload to Cloud in Settings first to generate shareable member links.', 'warn');
+            return;
+        }
+        let token = member.inviteToken;
+        if (!token) {
+            token = generateInviteToken();
+            setState((prev) => ({
+                ...prev,
+                members: prev.members.map((m) => (m.id === member.id ? { ...m, inviteToken: token } : m)),
+            }));
+        }
+        const personalUrl = buildMemberInviteUrl(activeGroupId, member.id, token);
+        const msg = `Hi ${member.name.split(' ')[0]}! Kasama ka po sa ${displayGroupName} (Slot #${member.slot})!\n\n• Contribution: ${formatPHP(state.contribution)} (${state.schedule})\n• Target Pot: ${formatPHP(poolPerRound)}\n\nOpen your personal Paluwagan link to confirm your slot, watch the live draw, and submit GCash/Maya references (no app needed):\n${personalUrl}`;
+        copyText(msg, `member-link-${member.id}`);
+    };
+
+    const handleRemoveMember = (id) => {
+        setState((prev) => ({
+            ...prev,
+            members: prev.members.filter((m) => m.id !== id),
+            draw: { ...prev.draw, order: prev.draw.order.filter((x) => x !== id) },
+            liveRoom: {
+                ...prev.liveRoom,
+                viewerIds: prev.liveRoom.viewerIds.filter((x) => x !== id),
+            },
+        }));
+    };
+
+    // --- LEDGER ACTIONS ---
+    const handleReviewDecision = (approve) => {
+        if (!reviewTarget) return;
+        const { round, member } = reviewTarget;
+        const key = `${round}_${member.id}`;
+        setState((prev) => {
+            const existing = prev.payments[key] || { amount: prev.contribution, lateFee: 0 };
+            return {
+                ...prev,
+                payments: {
+                    ...prev.payments,
+                    [key]: { ...existing, status: approve ? 'Paid' : 'Unpaid' },
+                },
+                auditLog: [
+                    appendLog(
+                        approve
+                            ? `Approved Round ${round} GCash proof for ${member.name} (Ref: ${existing.refNumber}).`
+                            : `Rejected Round ${round} proof for ${member.name}; returned to Unpaid.`
+                    ),
+                    ...prev.auditLog,
+                ],
+            };
+        });
+        setReviewTarget(null);
+        showToast(approve ? 'Payment approved & marked Paid' : 'Payment rejected', approve ? 'success' : 'warn');
+    };
+
+    const handleWaiveSubmit = (e) => {
+        e.preventDefault();
+        if (!waiveTarget) return;
+        const { round, member } = waiveTarget;
+        const key = `${round}_${member.id}`;
+        const reason = waiveReason.trim() || 'Emergency grace approved';
+        setState((prev) => {
+            const existing = prev.payments[key] || { status: 'Late', amount: prev.contribution, lateFee: prev.rules.feeAmount };
+            return {
+                ...prev,
+                payments: {
+                    ...prev.payments,
+                    [key]: { ...existing, lateFee: 0, waived: true, waiveReason: reason },
+                },
+                auditLog: [
+                    appendLog(`Waived late fee for ${member.name} (Round ${round}). Reason: ${reason}.`),
+                    ...prev.auditLog,
+                ],
+            };
+        });
+        setWaiveTarget(null);
+        setWaiveReason('');
+        showToast('Late fee waived & logged');
+    };
+
+    const handleToggleHoldPayout = (member) => {
+        setState((prev) => ({
+            ...prev,
+            members: prev.members.map((m) =>
+                m.id === member.id ? { ...m, payoutHeld: !m.payoutHeld } : m
+            ),
+            auditLog: [
+                appendLog(
+                    member.payoutHeld
+                        ? `Lifted payout hold for ${member.name}.`
+                        : `Placed payout HOLD on ${member.name} due to arrears.`
+                ),
+                ...prev.auditLog,
+            ],
+        }));
+        showToast(member.payoutHeld ? 'Payout hold lifted' : `Payout held for ${member.name}`, 'warn');
+    };
+
+    const handleSwapToLast = (member) => {
+        setState((prev) => {
+            const filtered = prev.draw.order.filter((id) => id !== member.id);
+            return {
+                ...prev,
+                draw: { ...prev.draw, order: [...filtered, member.id] },
+                auditLog: [
+                    appendLog(`Swapped ${member.name} to the FINAL payout slot (#${filtered.length + 1}).`),
+                    ...prev.auditLog,
+                ],
+            };
+        });
+        showToast(`${member.name} moved to last slot`, 'warn');
+    };
+
+    const handleSetPaymentStatus = (round, member, nextStatus) => {
+        const key = `${round}_${member.id}`;
+        setState((prev) => {
+            const existing = prev.payments[key] || {
+                status: 'Unpaid',
+                refNumber: '',
+                amount: Number(prev.contribution),
+                note: '',
+                submittedAt: '',
+                lateFee: 0,
+                waived: false,
+                waiveReason: '',
+                proofPreview: null,
+            };
+            const cap = Math.round((Number(prev.contribution || 0) * Number(prev.rules.capPercent || 15)) / 100);
+            const baseFee =
+                prev.rules.feeType === 'percent'
+                    ? Math.round((Number(prev.contribution || 0) * Number(prev.rules.feeAmount || 0)) / 100)
+                    : Number(prev.rules.feeAmount || 0);
+            const nextLateFee =
+                nextStatus === 'Paid'
+                    ? 0
+                    : nextStatus === 'Delinquent'
+                        ? cap
+                        : nextStatus === 'Late'
+                            ? Math.min(baseFee, cap)
+                            : existing.lateFee;
+            return {
+                ...prev,
+                payments: {
+                    ...prev.payments,
+                    [key]: {
+                        ...existing,
+                        status: nextStatus,
+                        amount: Number(prev.contribution),
+                        refNumber: nextStatus === 'Paid' && !existing.refNumber ? 'CASH / DIRECT' : existing.refNumber,
+                        submittedAt: nextStatus === 'Paid' && !existing.submittedAt ? nowTimestamp() : existing.submittedAt,
+                        lateFee: existing.waived ? 0 : nextLateFee,
+                    },
+                },
+                auditLog: [
+                    appendLog(`Organizer marked ${member.name} (Round ${round}) as ${nextStatus}.`),
+                    ...prev.auditLog,
+                ],
+            };
+        });
+        showToast(`${member.name} marked ${nextStatus}`, nextStatus === 'Paid' ? 'success' : 'warn');
+    };
+
+    const handleReleasePayout = (member, round) => {
+        if (member.payoutReceived || member.payoutHeld) return;
+        const releaseDate = new Date().toLocaleDateString('en-PH', {
+            month: 'short',
+            day: '2-digit',
+            year: 'numeric',
+        });
+        setState((prev) => ({
+            ...prev,
+            members: prev.members.map((m) =>
+                m.id === member.id ? { ...m, payoutReceived: true, payoutDate: releaseDate } : m
+            ),
+            auditLog: [
+                appendLog(`Round ${round} payout pot (${formatPHP(poolPerRound)}) released to ${member.name} (Slot #${member.slot}).`),
+                ...prev.auditLog,
+            ],
+        }));
+        showToast(`Payout released to ${member.name}`);
+    };
+
+    const handleMemberSubmitProof = async (e) => {
+        e.preventDefault();
+        const member = orderedMembers.find((m) => m.id === previewMemberId) || orderedMembers[0];
+        if (!member) return;
+        if (!payRef.trim()) {
+            showToast('Enter your GCash/Maya reference number', 'warn');
+            return;
+        }
+
+        let submittedAt = nowTimestamp();
+        if (isParticipantMode && activeGroupId) {
+            if (!urlMemberToken) {
+                showToast('Use your personal invite link from the organizer to submit payments.', 'warn');
+                return;
+            }
+            try {
+                const res = await submitMemberAction(activeGroupId, {
+                    action: 'submit_payment',
+                    memberId: member.id,
+                    inviteToken: urlMemberToken,
+                    round: payRound,
+                    refNumber: payRef.trim(),
+                    proofPreview: payProofPreview,
+                });
+                submittedAt = res.submittedAt || submittedAt;
+            } catch (err) {
+                showToast(err.message || 'Could not submit payment reference', 'warn');
+                return;
+            }
+        }
+
+        const key = `${payRound}_${member.id}`;
+        setState((prev) => ({
+            ...prev,
+            payments: {
+                ...prev.payments,
+                [key]: {
+                    ...prev.payments[key],
+                    status: 'For Verification',
+                    refNumber: payRef.trim(),
+                    amount: Number(prev.contribution),
+                    note: 'Submitted via Member Portal',
+                    submittedAt,
+                    lateFee: prev.payments[key]?.lateFee || 0,
+                    waived: prev.payments[key]?.waived || false,
+                    waiveReason: prev.payments[key]?.waiveReason || '',
+                    proofPreview: payProofPreview,
+                },
+            },
+            auditLog: [
+                appendLog(`${member.name} submitted Round ${payRound} payment proof (Ref: ${payRef.trim()}).`),
+                ...prev.auditLog,
+            ],
+        }));
+        setPayRef('');
+        setPayProofPreview(null);
+        showToast('Payment reference submitted for verification!');
+    };
+
+    const handleFilePreview = async (file) => {
+        if (!file) return;
+        if (activeGroupId) {
+            try {
+                const { url } = await uploadReceiptToR2(activeGroupId, file);
+                setPayProofPreview(url);
+                showToast('Receipt uploaded to Cloudflare R2');
+                return;
+            } catch {
+                // Fall back to compressed local preview when running offline/local dev
+            }
+        }
+        const reader = new FileReader();
+        reader.onload = () => {
+            const img = new Image();
+            img.onload = () => {
+                const maxDim = 640;
+                const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
+                const canvas = document.createElement('canvas');
+                canvas.width = Math.max(1, Math.round(img.width * scale));
+                canvas.height = Math.max(1, Math.round(img.height * scale));
+                const ctx = canvas.getContext('2d');
+                if (ctx) {
+                    ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+                    setPayProofPreview(canvas.toDataURL('image/jpeg', 0.65));
+                } else {
+                    setPayProofPreview(reader.result);
+                }
+            };
+            img.onerror = () => setPayProofPreview(reader.result);
+            img.src = reader.result;
+        };
+        reader.readAsDataURL(file);
+    };
+
+    const handleResetData = () => {
+        clearAnimations();
+        const fresh = createInitialState();
+        setState(fresh);
+        saveCloudMeta(null);
+        setCloudMeta(null);
+        setHasRecoveryPin(false);
+        setRecoveryPinInput('');
+        setCloudStatus('local');
+        setSelectedRound(1);
+        setPayRound(1);
+        setPreviewMemberId('');
+        setWheelRotation(0);
+        setDuckProgress({});
+        setFinishedRanks({});
+        setIsAnimating(false);
+        setShowSettingsModal(false);
+        try {
+            localStorage.removeItem(STORAGE_KEY);
+        } catch {
+            // Ignore
+        }
+        showToast('All data cleared');
+    };
+
+    const displayGroupName = state.groupName.trim() || 'Untitled Paluwagan';
+
+    const buildInviteText = () =>
+        `🎲 LIVE BUNUTAN INVITE — ${displayGroupName}\n\nSabay-sabay po tayong manood ng live ${drawMode === 'wheel' ? 'Spinning Wheel' : 'Duck Race'
+        } draw!\n• Pot: ${formatPHP(poolPerRound)} (${state.members.length} slots)${state.draw.seed ? `\n• Seed Hash: #${getShortHash(state.draw.seed)}` : ''}\n\nJoin Live Draw Room (no app needed):\n${joinLink}`;
+
+    const buildTaglishReminder = (round, member) => {
+        const p = getPayment(round, member.id);
+        const fee = computeLateFee(p, state.contribution, state.rules, maxFeeCap);
+        const total = Number(state.contribution) + fee;
+        const orgSuffix = state.organizerName ? ` (${state.organizerName})` : '';
+        const gcashLine = state.gcashNumber ? `\nGCash: ${state.gcashNumber}${orgSuffix}` : '';
+        const mayaLine = state.mayaNumber ? `\nMaya: ${state.mayaNumber}${orgSuffix}` : '';
+        return `Hi ${member.name.split(' ')[0]}! Friendly reminder lang po for ${displayGroupName} — Round ${round}:\n\n• Contribution: ${formatPHP(
+            state.contribution
+        )}${fee > 0 ? `\n• Capped Late Fee (${state.rules.destination}): ${formatPHP(fee)}` : ''}\n• Total Due: ${formatPHP(
+            total
+        )}\n• Due Date: ${getRoundDate(state.startDate, state.schedule, round - 1)}${gcashLine}${mayaLine}\n\nSubmit reference here (no app needed):\n${joinLink}\n\nSalamat po! 🙏`;
+    };
+
+    const previewMember = orderedMembers.find((m) => m.id === previewMemberId) || orderedMembers[0] || null;
+
+    return (
+        <div className="min-h-screen bg-slate-50 text-slate-900 font-sans antialiased flex flex-col">
+            <style>{`
+        @media (prefers-reduced-motion: reduce) {
+          *, *::before, *::after {
+            animation-duration: 0.01ms !important;
+            transition-duration: 0.01ms !important;
+          }
+        }
+        @media print {
+          .no-print { display: none !important; }
+        }
+      `}</style>
+
+            {/* Header */}
+            <header className="sticky top-0 z-40 bg-white/95 backdrop-blur-sm border-b border-slate-200 no-print">
+                <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+                    <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 py-3">
+                        <div className="flex items-center justify-between">
+                            <div className="flex items-center gap-2.5">
+                                <div className="w-9 h-9 rounded-xl bg-emerald-600 text-white flex items-center justify-center shadow-sm">
+                                    <ShieldCheck className="w-5 h-5" />
+                                </div>
+                                <div>
+                                    <div className="text-base font-bold tracking-tight text-slate-900 leading-tight">
+                                        Paluwagan
+                                    </div>
+                                    <div className="text-xs text-slate-500 leading-tight">{displayGroupName}</div>
+                                </div>
+                            </div>
+                            {isParticipantMode ? (
+                                <button
+                                    type="button"
+                                    onClick={() => {
+                                        setUnlockError('');
+                                        setShowUnlockModal(true);
+                                    }}
+                                    aria-label="Organizer unlock"
+                                    className="sm:hidden inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 cursor-pointer"
+                                >
+                                    <Lock className="w-3.5 h-3.5" />
+                                    Organizer
+                                </button>
+                            ) : (
+                                <button
+                                    type="button"
+                                    onClick={() => setShowSettingsModal(true)}
+                                    aria-label="Open settings"
+                                    className="sm:hidden p-2 rounded-lg text-slate-600 bg-slate-100 hover:bg-slate-200 cursor-pointer"
+                                >
+                                    <Settings className="w-4 h-4" />
+                                </button>
+                            )}
+                        </div>
+
+                        {/* Navigation (Participant Mode hides organizer-only tabs) */}
+                        <nav
+                            aria-label="Main navigation"
+                            className="flex items-center p-1 bg-slate-100 rounded-xl border border-slate-200/70 w-full sm:w-auto overflow-x-auto"
+                        >
+                            {(isParticipantMode
+                                ? [
+                                    { id: 'member', label: 'My Slot & Payments', short: 'My Slot', icon: Users },
+                                    { id: 'live', label: 'Live Draw Room', short: 'Live Draw', icon: Radio },
+                                ]
+                                : [
+                                    { id: 'live', label: 'Live Draw Room', short: 'Live', icon: Radio },
+                                    { id: 'draw', label: 'Draw & Setup', short: 'Setup', icon: Sparkles },
+                                    { id: 'ledger', label: 'Organizer Ledger', short: 'Ledger', icon: FileText },
+                                    { id: 'member', label: 'Member Link', short: 'Member', icon: Users },
+                                ]
+                            ).map((tab) => {
+                                const Icon = tab.icon;
+                                const active = activeTab === tab.id;
+                                return (
+                                    <button
+                                        key={tab.id}
+                                        type="button"
+                                        onClick={() => setActiveTab(tab.id)}
+                                        className={`flex-1 sm:flex-initial inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg text-xs sm:text-sm font-medium whitespace-nowrap transition-all focus:outline-none focus:ring-2 focus:ring-emerald-500/40 cursor-pointer ${active
+                                            ? 'bg-white text-slate-900 shadow-sm ring-1 ring-slate-200/80'
+                                            : 'text-slate-600 hover:text-slate-900'
+                                            }`}
+                                    >
+                                        <Icon className={`w-4 h-4 ${active ? 'text-emerald-600' : 'text-slate-400'}`} />
+                                        <span className="hidden md:inline">{tab.label}</span>
+                                        <span className="md:hidden">{tab.short}</span>
+                                    </button>
+                                );
+                            })}
+                        </nav>
+
+                        <div className="hidden sm:flex items-center gap-2">
+                            {isParticipantMode ? (
+                                <>
+                                    <button
+                                        type="button"
+                                        onClick={() => refreshFromCloud(urlGroupId)}
+                                        className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 hover:bg-emerald-100 cursor-pointer"
+                                    >
+                                        <RefreshCw className="w-3.5 h-3.5" />
+                                        Refresh
+                                    </button>
+                                    <button
+                                        type="button"
+                                        onClick={() => {
+                                            setUnlockError('');
+                                            setShowUnlockModal(true);
+                                        }}
+                                        className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 cursor-pointer"
+                                    >
+                                        <Lock className="w-3.5 h-3.5 text-slate-500" />
+                                        Organizer
+                                    </button>
+                                </>
+                            ) : (
+                                <button
+                                    type="button"
+                                    onClick={() => setShowSettingsModal(true)}
+                                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-sm font-medium text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 cursor-pointer"
+                                >
+                                    <Settings className="w-4 h-4 text-slate-500" />
+                                    Settings
+                                </button>
+                            )}
+                        </div>
+                    </div>
+                </div>
+            </header>
+
+            <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8">
+                {/* ================= TAB 1: LIVE DRAW ROOM ================= */}
+                {activeTab === 'live' && (
+                    <div className="space-y-6">
+                        {/* Top Presence & Role Bar */}
+                        <div className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 shadow-sm flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+                            <div className="flex flex-wrap items-center gap-3">
+                                <span
+                                    className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold border ${state.liveRoom.status === 'Live Now'
+                                        ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                                        : state.liveRoom.status === 'Draw Complete'
+                                            ? 'bg-slate-900 text-white border-slate-900'
+                                            : 'bg-amber-50 text-amber-800 border-amber-300'
+                                        }`}
+                                >
+                                    {state.liveRoom.status === 'Live Now' && (
+                                        <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
+                                    )}
+                                    {state.liveRoom.status}
+                                </span>
+
+                                <div className="flex items-center gap-2">
+                                    <div className="flex -space-x-2">
+                                        {state.members.slice(0, 6).map((m, idx) => {
+                                            const watching = state.liveRoom.viewerIds.includes(m.id);
+                                            return (
+                                                <div
+                                                    key={m.id}
+                                                    title={`${m.name} (${watching ? 'Watching' : 'Offline'})`}
+                                                    className={`w-7 h-7 rounded-full flex items-center justify-center text-[10px] font-bold border-2 border-white ${watching ? 'text-white' : 'bg-slate-200 text-slate-500 opacity-60'
+                                                        }`}
+                                                    style={watching ? { backgroundColor: LANE_COLORS[idx % LANE_COLORS.length] } : undefined}
+                                                >
+                                                    {getInitials(m.name)}
+                                                </div>
+                                            );
+                                        })}
+                                    </div>
+                                    <span className="text-xs font-semibold text-slate-700 tabular-nums">
+                                        {state.liveRoom.viewerIds.length} / {state.members.length} watching
+                                    </span>
+                                    <button
+                                        type="button"
+                                        onClick={handleSimulateJoin}
+                                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-100 text-slate-700 text-[11px] font-semibold hover:bg-slate-200 cursor-pointer"
+                                    >
+                                        <Plus className="w-3 h-3" />
+                                        Simulate Join
+                                    </button>
+                                </div>
+                            </div>
+
+                            {!isParticipantMode && (
+                                <div className="inline-flex p-1 bg-slate-100 rounded-xl border border-slate-200 self-start lg:self-auto">
+                                    {[
+                                        { id: 'host', label: 'Host Controls' },
+                                        { id: 'viewer', label: 'Member Viewer' },
+                                    ].map((r) => (
+                                        <button
+                                            key={r.id}
+                                            type="button"
+                                            onClick={() => setRoomRole(r.id)}
+                                            className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${roomRole === r.id ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600'
+                                                }`}
+                                        >
+                                            {r.label}
+                                        </button>
+                                    ))}
+                                </div>
+                            )}
+                        </div>
+
+                        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+                            {/* Main Stage */}
+                            <div className="lg:col-span-8 space-y-5">
+                                {/* Countdown & Host Launch Banner */}
+                                <div className="bg-slate-900 text-white rounded-2xl p-5 sm:p-6 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                                    <div>
+                                        <div className="text-xs text-slate-400 uppercase tracking-wider font-semibold">
+                                            {roomRole === 'viewer' && state.liveRoom.status === 'Scheduled'
+                                                ? 'Waiting for host to start the draw...'
+                                                : 'Scheduled Draw Countdown'}
+                                        </div>
+                                        <div className="font-mono text-3xl sm:text-4xl font-bold tracking-tight text-emerald-400 tabular-nums mt-1">
+                                            {state.liveRoom.status === 'Live Now'
+                                                ? 'LIVE NOW'
+                                                : state.liveRoom.status === 'Draw Complete'
+                                                    ? '00:00:00'
+                                                    : formatCountdownHMS(countdownMs)}
+                                        </div>
+                                        <div className="text-xs text-slate-400 mt-1.5 font-mono">
+                                            {state.draw.seed ? (
+                                                <>Seed: <span className="text-slate-200">{state.draw.seed}</span> • Hash #{getShortHash(state.draw.seed)}</>
+                                            ) : (
+                                                'No draw seed yet — start a live draw to generate one'
+                                            )}
+                                        </div>
+                                    </div>
+
+                                    {roomRole === 'host' && (
+                                        <div className="flex flex-col gap-2">
+                                            <button
+                                                type="button"
+                                                onClick={() => executeDraw(generateSeedCode(), drawMode, false)}
+                                                disabled={isAnimating || isDrawLocked}
+                                                className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-emerald-500 text-slate-950 text-sm font-bold hover:bg-emerald-400 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+                                            >
+                                                {isDrawLocked ? <Lock className="w-4 h-4" /> : <Radio className="w-4 h-4" />}
+                                                {isDrawLocked ? 'Order Locked' : isAnimating ? 'Drawing...' : 'Start Live Draw'}
+                                            </button>
+                                            {!isDrawLocked && (
+                                                <div className="flex items-center gap-1.5 justify-end">
+                                                    {[
+                                                        { label: '10s', sec: 10 },
+                                                        { label: '30s', sec: 30 },
+                                                        { label: 'Start Now', sec: 0 },
+                                                    ].map((p) => (
+                                                        <button
+                                                            key={p.label}
+                                                            type="button"
+                                                            disabled={isAnimating}
+                                                            onClick={() =>
+                                                                p.sec === 0
+                                                                    ? executeDraw(generateSeedCode(), drawMode, false)
+                                                                    : handleCountdownPreset(p.sec)
+                                                            }
+                                                            className="px-2.5 py-1 rounded-lg bg-slate-800 text-slate-300 text-[11px] font-medium hover:bg-slate-700 disabled:opacity-50 cursor-pointer"
+                                                        >
+                                                            {p.label}
+                                                        </button>
+                                                    ))}
+                                                </div>
+                                            )}
+                                        </div>
+                                    )}
+                                </div>
+
+                                {/* Synced Animation Stage */}
+                                <div className="bg-white rounded-2xl border border-slate-200 p-5 sm:p-6 shadow-sm space-y-5">
+                                    <div className="flex flex-wrap items-center justify-between gap-3">
+                                        <div>
+                                            <h2 className="text-base font-bold text-slate-900">
+                                                {drawMode === 'wheel' ? 'Spinning Wheel' : 'Duck Race'} Stage
+                                            </h2>
+                                            <p className="text-xs text-slate-500">
+                                                Deterministic Mulberry32 seed guarantees identical order on every device.
+                                            </p>
+                                        </div>
+                                        {roomRole === 'host' && (
+                                            <div className="inline-flex p-1 bg-slate-100 rounded-xl border border-slate-200">
+                                                {[
+                                                    { id: 'wheel', label: 'Spinning Wheel' },
+                                                    { id: 'duck', label: 'Duck Race' },
+                                                ].map((m) => (
+                                                    <button
+                                                        key={m.id}
+                                                        type="button"
+                                                        onClick={() => setDrawMode(m.id)}
+                                                        className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${drawMode === m.id ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600'
+                                                            }`}
+                                                    >
+                                                        {m.label}
+                                                    </button>
+                                                ))}
+                                            </div>
+                                        )}
+                                    </div>
+
+                                    <div className="bg-slate-50 rounded-2xl border border-slate-100 p-4 sm:p-6">
+                                        {drawMode === 'wheel' ? (
+                                            <SpinningWheel members={state.members} rotation={wheelRotation} reducedMotion={reducedMotion} />
+                                        ) : (
+                                            <DuckRaceTrack
+                                                members={state.members}
+                                                duckProgress={duckProgress}
+                                                finishedRanks={finishedRanks}
+                                            />
+                                        )}
+                                    </div>
+
+                                    {/* Live Reaction Bar */}
+                                    <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-slate-100">
+                                        <div className="flex items-center gap-2">
+                                            {['🔥', '👏', '🍀', '😂'].map((emoji) => (
+                                                <button
+                                                    key={emoji}
+                                                    type="button"
+                                                    onClick={() => handleReaction(emoji)}
+                                                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-slate-50 border border-slate-200 hover:bg-slate-100 text-xs font-semibold transition-transform active:scale-95 cursor-pointer"
+                                                >
+                                                    <span>{emoji}</span>
+                                                    <span className="tabular-nums text-slate-700">
+                                                        {state.liveRoom.reactions[emoji] || 0}
+                                                    </span>
+                                                </button>
+                                            ))}
+                                        </div>
+                                        {roomRole === 'host' && state.draw.status !== 'Locked' && (
+                                            <button
+                                                type="button"
+                                                onClick={handleLockOrder}
+                                                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-900 text-white text-xs font-semibold hover:bg-slate-800 cursor-pointer"
+                                            >
+                                                <Lock className="w-3.5 h-3.5" />
+                                                Lock & Publish Order
+                                            </button>
+                                        )}
+                                    </div>
+                                </div>
+
+                                {/* Post-Draw Confirmation Progress & Replay Bar */}
+                                <div className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 shadow-sm space-y-3">
+                                    <div className="flex flex-wrap items-center justify-between gap-3">
+                                        <div className="flex items-center gap-2.5">
+                                            <span className="text-xs font-bold text-emerald-700 tabular-nums">
+                                                {confirmedCount} / {orderedMembers.length} confirmed
+                                            </span>
+                                            <span className="text-xs text-slate-500">
+                                                ({state.draw.status})
+                                            </span>
+                                        </div>
+                                        <div className="flex flex-wrap items-center gap-2">
+                                            <button
+                                                type="button"
+                                                onClick={() => executeDraw(state.draw.seed, drawMode, true)}
+                                                disabled={isAnimating}
+                                                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-100 text-slate-800 text-xs font-semibold hover:bg-slate-200 disabled:opacity-60 cursor-pointer"
+                                            >
+                                                <Play className="w-3.5 h-3.5 text-emerald-600" />
+                                                Replay Draw
+                                            </button>
+                                            {roomRole === 'viewer' && previewMember && (
+                                                <>
+                                                    <select
+                                                        aria-label="Viewing as member"
+                                                        value={previewMember.id}
+                                                        onChange={(e) => setPreviewMemberId(e.target.value)}
+                                                        className="px-2.5 py-2 rounded-xl border border-slate-300 bg-slate-50 text-xs font-medium text-slate-800 cursor-pointer"
+                                                    >
+                                                        {orderedMembers.map((m) => (
+                                                            <option key={m.id} value={m.id}>
+                                                                As: {m.name} (#{m.slot})
+                                                            </option>
+                                                        ))}
+                                                    </select>
+                                                    {previewMember.confirmed ? (
+                                                        <span className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-emerald-50 text-emerald-700 border border-emerald-200 text-xs font-semibold">
+                                                            <CheckCircle2 className="w-3.5 h-3.5" />
+                                                            Confirmed
+                                                        </span>
+                                                    ) : (
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => handleConfirmMember(previewMember.id)}
+                                                            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-700 cursor-pointer"
+                                                        >
+                                                            <CheckCircle2 className="w-3.5 h-3.5" />
+                                                            I Confirm My Slot & Rules
+                                                        </button>
+                                                    )}
+                                                </>
+                                            )}
+                                        </div>
+                                    </div>
+                                    <div className="w-full h-2 rounded-full bg-slate-100 overflow-hidden">
+                                        <div
+                                            className="h-full bg-emerald-500 transition-all"
+                                            style={{
+                                                width: `${orderedMembers.length ? (confirmedCount / orderedMembers.length) * 100 : 0}%`,
+                                            }}
+                                        />
+                                    </div>
+                                </div>
+                            </div>
+
+                            {/* Right Column: Shareable Join Link & Result Order */}
+                            <div className="lg:col-span-4 space-y-5">
+                                <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-3">
+                                    <h3 className="text-sm font-bold text-slate-900">Shareable Join Link</h3>
+                                    <div className="rounded-xl border border-slate-200 overflow-hidden bg-slate-50">
+                                        <div className="bg-emerald-600 text-white px-4 py-3">
+                                            <div className="text-[10px] uppercase tracking-wider opacity-85 font-semibold">
+                                                Paluwagan • Live Room
+                                            </div>
+                                            <div className="text-sm font-bold mt-0.5 truncate">{displayGroupName}</div>
+                                        </div>
+                                        <div className="p-3 text-xs space-y-1.5">
+                                            <div className="flex justify-between text-slate-600">
+                                                <span>Pot Size</span>
+                                                <span className="font-semibold text-slate-900 tabular-nums">{formatPHP(poolPerRound)}</span>
+                                            </div>
+                                            <div className="flex justify-between text-slate-600">
+                                                <span>Schedule</span>
+                                                <span className="font-semibold text-slate-900">{state.schedule}</span>
+                                            </div>
+                                            <div className="text-[11px] font-mono text-emerald-700 truncate pt-1.5 border-t border-slate-200">
+                                                {joinLink}
+                                            </div>
+                                        </div>
+                                    </div>
+                                    <button
+                                        type="button"
+                                        onClick={() => copyText(buildInviteText(), 'invite')}
+                                        className="w-full inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-700 cursor-pointer"
+                                    >
+                                        {copiedKey === 'invite' ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
+                                        {copiedKey === 'invite' ? 'Invite Copied!' : 'Copy Invite for Messenger'}
+                                    </button>
+                                </div>
+
+                                <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-3">
+                                    <h3 className="text-sm font-bold text-slate-900">Payout Order</h3>
+                                    {orderedMembers.length === 0 ? (
+                                        <div className="py-4 text-center space-y-2">
+                                            <p className="text-xs text-slate-500">No members added yet.</p>
+                                            <button
+                                                type="button"
+                                                onClick={() => setActiveTab('draw')}
+                                                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-slate-900 text-white text-xs font-semibold hover:bg-slate-800 cursor-pointer"
+                                            >
+                                                Go to Draw &amp; Setup
+                                            </button>
+                                        </div>
+                                    ) : (
+                                        <div className="space-y-2">
+                                            {orderedMembers.map((m, idx) => (
+                                                <div
+                                                    key={m.id}
+                                                    className="flex items-center justify-between px-3 py-2 rounded-xl bg-slate-50 border border-slate-100 text-xs"
+                                                >
+                                                    <div className="flex items-center gap-2 min-w-0">
+                                                        <span className="w-5 h-5 rounded-full bg-emerald-100 text-emerald-800 font-bold flex items-center justify-center tabular-nums shrink-0">
+                                                            {m.slot}
+                                                        </span>
+                                                        <span className="font-semibold text-slate-900 truncate">{m.name}</span>
+                                                    </div>
+                                                    <span className="text-slate-500 tabular-nums shrink-0">
+                                                        {getRoundDate(state.startDate, state.schedule, idx)}
+                                                    </span>
+                                                </div>
+                                            ))}
+                                        </div>
+                                    )}
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                )}
+
+                {/* ================= TAB 2: DRAW & SETUP (BUNUTAN) ================= */}
+                {activeTab === 'draw' && (
+                    <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+                        {/* Left: Group Config & Late-Fee Rules */}
+                        <div className="lg:col-span-5 space-y-5">
+                            <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-4">
+                                <div className="flex items-center justify-between">
+                                    <h2 className="text-base font-bold text-slate-900">Group Setup</h2>
+                                    <span className="text-xs font-semibold text-emerald-700 bg-emerald-50 px-2.5 py-0.5 rounded-full border border-emerald-200 tabular-nums">
+                                        Pot: {formatPHP(poolPerRound)}
+                                    </span>
+                                </div>
+
+                                <label className="block">
+                                    <span className="text-xs font-medium text-slate-600">Group Name</span>
+                                    <input
+                                        type="text"
+                                        placeholder="e.g., Family / Barkada Cycle #1"
+                                        value={state.groupName}
+                                        onChange={(e) => setState({ ...state, groupName: e.target.value })}
+                                        className="mt-1 w-full px-3 py-2 rounded-xl border border-slate-300 text-sm placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-500/30"
+                                    />
+                                </label>
+
+                                <div className="grid grid-cols-2 gap-3">
+                                    <label className="block">
+                                        <span className="text-xs font-medium text-slate-600">Contribution (₱)</span>
+                                        <input
+                                            type="number"
+                                            min="0"
+                                            placeholder="1000"
+                                            value={state.contribution || ''}
+                                            onChange={(e) => setState({ ...state, contribution: Number(e.target.value) || 0 })}
+                                            className="mt-1 w-full px-3 py-2 rounded-xl border border-slate-300 text-sm tabular-nums placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-500/30"
+                                        />
+                                    </label>
+                                    <label className="block">
+                                        <span className="text-xs font-medium text-slate-600">Start Date</span>
+                                        <input
+                                            type="date"
+                                            value={state.startDate}
+                                            onChange={(e) => setState({ ...state, startDate: e.target.value })}
+                                            className="mt-1 w-full px-3 py-2 rounded-xl border border-slate-300 text-sm tabular-nums focus:outline-none focus:ring-2 focus:ring-emerald-500/30"
+                                        />
+                                    </label>
+                                    <label className="block col-span-2">
+                                        <span className="text-xs font-medium text-slate-600">Schedule</span>
+                                        <select
+                                            value={state.schedule}
+                                            onChange={(e) => setState({ ...state, schedule: e.target.value })}
+                                            className="mt-1 w-full px-3 py-2 rounded-xl border border-slate-300 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500/30"
+                                        >
+                                            <option value="Daily">Daily</option>
+                                            <option value="Weekly">Weekly</option>
+                                            <option value="15th/30th Semi-Monthly">15th/30th Semi-Monthly</option>
+                                            <option value="Monthly">Monthly</option>
+                                        </select>
+                                    </label>
+                                </div>
+
+                                {/* Members */}
+                                <div className="pt-3 border-t border-slate-100 space-y-2.5">
+                                    <div className="flex items-center justify-between">
+                                        <span className="text-xs font-semibold text-slate-700">Members ({state.members.length})</span>
+                                        {state.draw.status === 'Locked' && (
+                                            <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700">
+                                                <Lock className="w-3 h-3" /> Locked
+                                            </span>
+                                        )}
+                                    </div>
+                                    {state.draw.status !== 'Locked' && (
+                                        <div className="flex gap-2">
+                                            <input
+                                                type="text"
+                                                placeholder="Add member name..."
+                                                value={newMemberName}
+                                                onChange={(e) => setNewMemberName(e.target.value)}
+                                                onKeyDown={(e) => e.key === 'Enter' && handleAddMember()}
+                                                className="flex-1 px-3 py-2 rounded-xl border border-slate-300 text-sm placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-500/30"
+                                            />
+                                            <button
+                                                type="button"
+                                                onClick={handleAddMember}
+                                                className="inline-flex items-center gap-1 px-3 py-2 rounded-xl bg-slate-900 text-white text-xs font-semibold hover:bg-slate-800 cursor-pointer"
+                                            >
+                                                <Plus className="w-4 h-4" /> Add
+                                            </button>
+                                        </div>
+                                    )}
+                                    <div className="space-y-1.5 max-h-52 overflow-y-auto pr-1">
+                                        {state.members.length === 0 ? (
+                                            <div className="px-3 py-4 rounded-xl bg-slate-50 border border-dashed border-slate-200 text-center text-xs text-slate-500">
+                                                No members yet. Add at least 2 members to start a draw.
+                                            </div>
+                                        ) : (
+                                            state.members.map((m) => (
+                                                <div
+                                                    key={m.id}
+                                                    className="flex items-center justify-between px-3 py-1.5 rounded-lg bg-slate-50 border border-slate-100 text-sm"
+                                                >
+                                                    <span className="font-medium text-slate-800">{m.name}</span>
+                                                    {state.draw.status !== 'Locked' && (
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => handleRemoveMember(m.id)}
+                                                            aria-label={`Remove ${m.name}`}
+                                                            className="p-1 text-slate-400 hover:text-rose-600 cursor-pointer"
+                                                        >
+                                                            <Trash2 className="w-3.5 h-3.5" />
+                                                        </button>
+                                                    )}
+                                                </div>
+                                            ))
+                                        )}
+                                    </div>
+                                </div>
+                            </div>
+
+                            {/* Optional Capped Late-Fee Rules */}
+                            <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-4">
+                                <div className="flex items-center justify-between">
+                                    <div>
+                                        <h2 className="text-sm font-bold text-slate-900">Optional Capped Late-Fee Rules</h2>
+                                        <p className="text-xs text-slate-500">Goes to group buffer or delayed recipient — never the app.</p>
+                                    </div>
+                                    <button
+                                        type="button"
+                                        onClick={() =>
+                                            setState({
+                                                ...state,
+                                                rules: { ...state.rules, lateFeeEnabled: !state.rules.lateFeeEnabled },
+                                            })
+                                        }
+                                        className={`px-3 py-1 rounded-full text-xs font-semibold border cursor-pointer ${state.rules.lateFeeEnabled
+                                            ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                                            : 'bg-slate-100 text-slate-600 border-slate-200'
+                                            }`}
+                                    >
+                                        {state.rules.lateFeeEnabled ? 'Enabled' : 'Disabled'}
+                                    </button>
+                                </div>
+
+                                {state.rules.lateFeeEnabled && (
+                                    <div className="grid grid-cols-2 gap-3 text-xs">
+                                        <label className="block">
+                                            <span className="font-medium text-slate-600">Fee Type</span>
+                                            <select
+                                                value={state.rules.feeType}
+                                                onChange={(e) => setState({ ...state, rules: { ...state.rules, feeType: e.target.value } })}
+                                                className="mt-1 w-full px-2.5 py-2 rounded-lg border border-slate-300 bg-white text-sm"
+                                            >
+                                                <option value="fixed">Fixed ₱</option>
+                                                <option value="percent">Percent (%)</option>
+                                            </select>
+                                        </label>
+                                        <label className="block">
+                                            <span className="font-medium text-slate-600">Amount</span>
+                                            <input
+                                                type="number"
+                                                min="0"
+                                                placeholder={state.rules.feeType === 'percent' ? 'e.g., 5' : 'e.g., 50'}
+                                                value={state.rules.feeAmount === 0 ? '' : state.rules.feeAmount}
+                                                onChange={(e) =>
+                                                    setState({
+                                                        ...state,
+                                                        rules: { ...state.rules, feeAmount: e.target.value === '' ? '' : Number(e.target.value) },
+                                                    })
+                                                }
+                                                className="mt-1 w-full px-2.5 py-2 rounded-lg border border-slate-300 text-sm tabular-nums placeholder:text-slate-400"
+                                            />
+                                        </label>
+                                        <label className="block">
+                                            <span className="font-medium text-slate-600">Grace Period (Days)</span>
+                                            <input
+                                                type="number"
+                                                min="0"
+                                                max="14"
+                                                placeholder="e.g., 3"
+                                                value={state.rules.graceDays}
+                                                onChange={(e) =>
+                                                    setState({
+                                                        ...state,
+                                                        rules: { ...state.rules, graceDays: e.target.value === '' ? '' : Number(e.target.value) },
+                                                    })
+                                                }
+                                                className="mt-1 w-full px-2.5 py-2 rounded-lg border border-slate-300 text-sm tabular-nums placeholder:text-slate-400"
+                                            />
+                                        </label>
+                                        <label className="block">
+                                            <span className="font-medium text-slate-600">Max Cap (%)</span>
+                                            <input
+                                                type="number"
+                                                min="5"
+                                                max="25"
+                                                placeholder="e.g., 15"
+                                                value={state.rules.capPercent}
+                                                onChange={(e) =>
+                                                    setState({
+                                                        ...state,
+                                                        rules: { ...state.rules, capPercent: e.target.value === '' ? '' : Number(e.target.value) },
+                                                    })
+                                                }
+                                                className="mt-1 w-full px-2.5 py-2 rounded-lg border border-slate-300 text-sm tabular-nums placeholder:text-slate-400"
+                                            />
+                                        </label>
+                                        <label className="block col-span-2">
+                                            <span className="font-medium text-slate-600">Destination</span>
+                                            <select
+                                                value={state.rules.destination}
+                                                onChange={(e) => setState({ ...state, rules: { ...state.rules, destination: e.target.value } })}
+                                                className="mt-1 w-full px-2.5 py-2 rounded-lg border border-slate-300 bg-white text-sm"
+                                            >
+                                                <option value="Group Buffer Fund">Group Buffer Fund</option>
+                                                <option value="Delayed Payout Recipient">Delayed Payout Recipient</option>
+                                            </select>
+                                            <span className="mt-1 block text-[11px] text-slate-500">
+                                                Capped at <strong className="tabular-nums">{formatPHP(maxFeeCap)}</strong> per missed round.
+                                            </span>
+                                        </label>
+                                    </div>
+                                )}
+                            </div>
+                        </div>
+
+                        {/* Right: Confirmation Checklist & Audit Log */}
+                        <div className="lg:col-span-7 space-y-5">
+                            <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-4">
+                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                    <div>
+                                        <h2 className="text-base font-bold text-slate-900">Unanimous Member Confirmation</h2>
+                                        <p className="text-xs text-slate-500">
+                                            Seed: <span className="font-mono font-semibold text-slate-700">{state.draw.seed || 'Not drawn yet'}</span>
+                                        </p>
+                                    </div>
+                                    <div className="flex items-center gap-2">
+                                        <button
+                                            type="button"
+                                            onClick={() => setActiveTab('live')}
+                                            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-700 cursor-pointer"
+                                        >
+                                            <Radio className="w-3.5 h-3.5" />
+                                            Open Live Draw Room
+                                        </button>
+                                        {state.draw.seed && (
+                                            <button
+                                                type="button"
+                                                onClick={() => {
+                                                    setActiveTab('live');
+                                                    executeDraw(state.draw.seed, drawMode, true);
+                                                }}
+                                                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-100 text-slate-800 text-xs font-semibold hover:bg-slate-200 cursor-pointer"
+                                            >
+                                                <Play className="w-3.5 h-3.5 text-emerald-600" />
+                                                Replay
+                                            </button>
+                                        )}
+                                    </div>
+                                </div>
+
+                                <div className="divide-y divide-slate-100 border border-slate-100 rounded-xl overflow-hidden">
+                                    {orderedMembers.length === 0 ? (
+                                        <div className="px-4 py-6 text-center text-xs text-slate-500 bg-slate-50/50">
+                                            Add members on the left to track slot confirmations.
+                                        </div>
+                                    ) : (
+                                        orderedMembers.map((m) => (
+                                            <div key={m.id} className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 bg-white text-sm">
+                                                <div>
+                                                    <span className="font-bold text-emerald-700 mr-2 tabular-nums">#{m.slot}</span>
+                                                    <span className="font-semibold text-slate-900">{m.name}</span>
+                                                    {m.confirmedAt && (
+                                                        <div className="text-[11px] text-slate-400">Confirmed {m.confirmedAt}</div>
+                                                    )}
+                                                </div>
+                                                <div className="flex items-center gap-2">
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => handleCopyMemberInvite(m)}
+                                                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-100 text-slate-700 text-xs font-semibold hover:bg-slate-200 cursor-pointer"
+                                                    >
+                                                        {copiedKey === `member-link-${m.id}` ? (
+                                                            <Check className="w-3.5 h-3.5 text-emerald-600" />
+                                                        ) : (
+                                                            <Copy className="w-3.5 h-3.5" />
+                                                        )}
+                                                        {copiedKey === `member-link-${m.id}` ? 'Link Copied' : 'Copy Invite Link'}
+                                                    </button>
+                                                    {m.confirmed ? (
+                                                        <span className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-700">
+                                                            <CheckCircle2 className="w-4 h-4" /> Confirmed
+                                                        </span>
+                                                    ) : (
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => handleConfirmMember(m.id)}
+                                                            className="px-3 py-1.5 rounded-lg bg-amber-50 text-amber-800 border border-amber-200 text-xs font-semibold hover:bg-amber-100 cursor-pointer"
+                                                        >
+                                                            Mark Confirmed
+                                                        </button>
+                                                    )}
+                                                </div>
+                                            </div>
+                                        ))
+                                    )}
+                                </div>
+                            </div>
+
+                            {/* Immutable Audit Log */}
+                            <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-3">
+                                <h2 className="text-sm font-bold text-slate-900 flex items-center gap-1.5">
+                                    <ShieldCheck className="w-4 h-4 text-emerald-600" />
+                                    Immutable Audit Log
+                                </h2>
+                                <div className="space-y-2 max-h-64 overflow-y-auto pr-1">
+                                    {state.auditLog.length === 0 ? (
+                                        <div className="px-3.5 py-4 rounded-xl bg-slate-50 border border-slate-100 text-xs text-slate-500 text-center">
+                                            No activity logged yet.
+                                        </div>
+                                    ) : (
+                                        state.auditLog.map((entry) => (
+                                            <div
+                                                key={entry.id}
+                                                className="flex items-start justify-between gap-3 px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-100 text-xs"
+                                            >
+                                                <span className="text-slate-700">{entry.text}</span>
+                                                <span className="text-[11px] text-slate-400 tabular-nums shrink-0">{entry.time}</span>
+                                            </div>
+                                        ))
+                                    )}
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                )}
+
+                {/* ================= TAB 3: ORGANIZER LEDGER ================= */}
+                {activeTab === 'ledger' && (
+                    <div className="space-y-6">
+                        {/* 4 KPI Cards */}
+                        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+                            <div className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 shadow-sm">
+                                <div className="text-xs font-medium uppercase tracking-wider text-slate-500">Total Pot</div>
+                                <div className="mt-1.5 text-2xl font-bold text-slate-900 tabular-nums">{formatPHP(poolPerRound)}</div>
+                                <div className="mt-1 text-xs text-slate-500">Round {selectedRound} target</div>
+                            </div>
+                            <div className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 shadow-sm">
+                                <div className="text-xs font-medium uppercase tracking-wider text-emerald-700">Collected</div>
+                                <div className="mt-1.5 text-2xl font-bold text-emerald-700 tabular-nums">
+                                    {formatPHP(roundKpis.collected)}
+                                </div>
+                                <div className="mt-1 text-xs text-slate-500">Verified payments</div>
+                            </div>
+                            <div className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 shadow-sm">
+                                <div className="text-xs font-medium uppercase tracking-wider text-amber-700">Pending Verification</div>
+                                <div className="mt-1.5 text-2xl font-bold text-amber-700 tabular-nums">{roundKpis.pendingCount}</div>
+                                <div className="mt-1 text-xs text-slate-500">Awaiting review</div>
+                            </div>
+                            <div className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 shadow-sm">
+                                <div className="text-xs font-medium uppercase tracking-wider text-rose-700">Overdue / Late</div>
+                                <div className="mt-1.5 text-2xl font-bold text-rose-700 tabular-nums">
+                                    {formatPHP(roundKpis.overdueAmount)}
+                                </div>
+                                <div className="mt-1 text-xs text-slate-500">{roundKpis.overdueCount} member(s)</div>
+                            </div>
+                        </div>
+
+                        {/* Round Switcher & Table */}
+                        <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+                            <div className="p-4 border-b border-slate-100 flex flex-wrap items-center justify-between gap-3">
+                                <div className="inline-flex flex-wrap gap-1 p-1 bg-slate-100 rounded-xl border border-slate-200">
+                                    {rounds.map((r) => (
+                                        <button
+                                            key={r}
+                                            type="button"
+                                            onClick={() => setSelectedRound(r)}
+                                            className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${selectedRound === r ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600 hover:text-slate-900'
+                                                }`}
+                                        >
+                                            Round {r}
+                                        </button>
+                                    ))}
+                                </div>
+                                <div className="text-xs text-slate-500">
+                                    Due: <span className="font-semibold text-slate-800">{getRoundDate(state.startDate, state.schedule, selectedRound - 1)}</span>
+                                </div>
+                            </div>
+
+                            <div className="overflow-x-auto">
+                                <table className="w-full text-left border-collapse">
+                                    <thead>
+                                        <tr className="bg-slate-50 border-b border-slate-200 text-xs font-semibold text-slate-500 uppercase tracking-wider">
+                                            <th className="py-3 px-4">Slot & Member</th>
+                                            <th className="py-3 px-4">Payout Status</th>
+                                            <th className="py-3 px-4 text-right">Due + Fee</th>
+                                            <th className="py-3 px-4">Payment Status</th>
+                                            <th className="py-3 px-4 text-right">Actions</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody className="divide-y divide-slate-100 text-sm">
+                                        {orderedMembers.length === 0 && (
+                                            <tr>
+                                                <td colSpan={5} className="py-10 px-4 text-center text-sm text-slate-500">
+                                                    No members yet. Add members in{' '}
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => setActiveTab('draw')}
+                                                        className="font-semibold text-emerald-700 hover:underline cursor-pointer"
+                                                    >
+                                                        Draw &amp; Setup
+                                                    </button>{' '}
+                                                    to start tracking rounds.
+                                                </td>
+                                            </tr>
+                                        )}
+                                        {orderedMembers.map((m) => {
+                                            const p = getPayment(selectedRound, m.id);
+                                            const fee = computeLateFee(p, state.contribution, state.rules, maxFeeCap);
+                                            const totalDue = Number(state.contribution) + fee;
+                                            const isRoundRecipient = m.slot === selectedRound;
+
+                                            return (
+                                                <tr key={m.id} className="hover:bg-slate-50/70 transition-colors">
+                                                    <td className="py-3.5 px-4 whitespace-nowrap">
+                                                        <div className="font-semibold text-slate-900">
+                                                            <span className="text-emerald-700 mr-1.5 tabular-nums">#{m.slot}</span>
+                                                            {m.name}
+                                                            {isRoundRecipient && (
+                                                                <span className="ml-2 px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-bold">
+                                                                    Round {selectedRound} Recipient
+                                                                </span>
+                                                            )}
+                                                        </div>
+                                                        {p.refNumber && (
+                                                            <div className="text-[11px] font-mono text-slate-500">Ref: {p.refNumber}</div>
+                                                        )}
+                                                    </td>
+                                                    <td className="py-3.5 px-4 whitespace-nowrap text-xs">
+                                                        {m.payoutReceived ? (
+                                                            <span className="text-emerald-700 font-semibold">Received ({m.payoutDate})</span>
+                                                        ) : m.payoutHeld ? (
+                                                            <span className="text-rose-700 font-semibold">Payout Held</span>
+                                                        ) : isRoundRecipient ? (
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => handleReleasePayout(m, selectedRound)}
+                                                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-700 cursor-pointer"
+                                                            >
+                                                                Release Payout
+                                                            </button>
+                                                        ) : (
+                                                            <span className="text-slate-500">Upcoming</span>
+                                                        )}
+                                                    </td>
+                                                    <td className="py-3.5 px-4 text-right whitespace-nowrap tabular-nums">
+                                                        <div className="font-semibold text-slate-900">{formatPHP(totalDue)}</div>
+                                                        {fee > 0 && <div className="text-[11px] text-amber-700">+ {formatPHP(fee)} fee</div>}
+                                                        {p.waived && <div className="text-[11px] text-emerald-700">Fee waived</div>}
+                                                    </td>
+                                                    <td className="py-3.5 px-4 whitespace-nowrap">
+                                                        <StatusBadge status={p.status} />
+                                                    </td>
+                                                    <td className="py-3.5 px-4 text-right whitespace-nowrap space-x-1.5">
+                                                        {p.status === 'For Verification' && (
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => setReviewTarget({ round: selectedRound, member: m })}
+                                                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-amber-600 text-white text-xs font-semibold hover:bg-amber-700 cursor-pointer"
+                                                            >
+                                                                Review Proof
+                                                            </button>
+                                                        )}
+                                                        {(p.status === 'Unpaid' || p.status === 'Late' || p.status === 'Delinquent') && (
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => handleSetPaymentStatus(selectedRound, m, 'Paid')}
+                                                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-700 cursor-pointer"
+                                                            >
+                                                                Mark Paid
+                                                            </button>
+                                                        )}
+                                                        {p.status === 'Unpaid' && (
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => handleSetPaymentStatus(selectedRound, m, 'Late')}
+                                                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-amber-50 text-amber-800 border border-amber-200 text-xs font-semibold hover:bg-amber-100 cursor-pointer"
+                                                            >
+                                                                Mark Late
+                                                            </button>
+                                                        )}
+                                                        {p.status === 'Late' && (
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => handleSetPaymentStatus(selectedRound, m, 'Delinquent')}
+                                                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-rose-50 text-rose-700 border border-rose-200 text-xs font-semibold hover:bg-rose-100 cursor-pointer"
+                                                            >
+                                                                Mark Delinquent
+                                                            </button>
+                                                        )}
+                                                        {(p.status === 'Late' || p.status === 'Delinquent') && fee > 0 && (
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => setWaiveTarget({ round: selectedRound, member: m })}
+                                                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-50 text-emerald-700 border border-emerald-200 text-xs font-semibold hover:bg-emerald-100 cursor-pointer"
+                                                            >
+                                                                Waive Fee
+                                                            </button>
+                                                        )}
+                                                        {p.status !== 'Paid' && p.status !== 'For Verification' && (
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => setReminderTarget({ round: selectedRound, member: m })}
+                                                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white text-slate-700 border border-slate-200 text-xs font-semibold hover:bg-slate-100 cursor-pointer"
+                                                            >
+                                                                Taglish Reminder
+                                                            </button>
+                                                        )}
+                                                        {p.status === 'Delinquent' && !m.payoutReceived && (
+                                                            <>
+                                                                <button
+                                                                    type="button"
+                                                                    onClick={() => handleToggleHoldPayout(m)}
+                                                                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-rose-50 text-rose-700 border border-rose-200 text-xs font-semibold hover:bg-rose-100 cursor-pointer"
+                                                                >
+                                                                    {m.payoutHeld ? 'Lift Hold' : 'Hold Payout'}
+                                                                </button>
+                                                                <button
+                                                                    type="button"
+                                                                    onClick={() => handleSwapToLast(m)}
+                                                                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-100 text-slate-700 text-xs font-semibold hover:bg-slate-200 cursor-pointer"
+                                                                >
+                                                                    Swap to Last
+                                                                </button>
+                                                            </>
+                                                        )}
+                                                        {p.status === 'Delinquent' && m.payoutReceived && (
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => setStatementMember(m)}
+                                                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-900 text-white text-xs font-semibold hover:bg-slate-800 cursor-pointer"
+                                                            >
+                                                                Export Statement (PDF)
+                                                            </button>
+                                                        )}
+                                                    </td>
+                                                </tr>
+                                            );
+                                        })}
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+                    </div>
+                )}
+
+                {/* ================= TAB 4: MEMBER LINK (ZERO-DOWNLOAD PORTAL) ================= */}
+                {activeTab === 'member' && (
+                    <div className="max-w-2xl mx-auto space-y-5">
+                        {!previewMember ? (
+                            <div className="bg-white rounded-2xl border border-slate-200 p-8 text-center shadow-sm space-y-3">
+                                <p className="text-sm text-slate-600">Add members first to preview the Member Link portal.</p>
+                                <button
+                                    type="button"
+                                    onClick={() => setActiveTab('draw')}
+                                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-700 cursor-pointer"
+                                >
+                                    Go to Draw &amp; Setup
+                                </button>
+                            </div>
+                        ) : (<>
+                            {/* Participant Welcome Banner */}
+                            {isParticipantMode && (
+                                <div className="bg-emerald-50 border border-emerald-200 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                                    <div>
+                                        <div className="text-xs font-bold uppercase tracking-wider text-emerald-700">
+                                            Verified Paluwagan Participant
+                                        </div>
+                                        <div className="text-sm font-semibold text-slate-900 mt-0.5">
+                                            Hi {previewMember.name.split(' ')[0]}! You&apos;re Slot #{previewMember.slot} in {displayGroupName}
+                                            {state.organizerName ? ` • Organized by ${state.organizerName}` : ''}.
+                                        </div>
+                                    </div>
+                                    <span
+                                        className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-semibold self-start sm:self-center shrink-0 ${previewMember.confirmed
+                                            ? 'bg-emerald-100 text-emerald-800'
+                                            : 'bg-amber-100 text-amber-900'
+                                            }`}
+                                    >
+                                        {previewMember.confirmed ? 'Slot Confirmed' : 'Action Needed: Confirm Slot'}
+                                    </span>
+                                </div>
+                            )}
+
+                            {/* Member Selector (locked when opened via personal ?m= link) & Mask Names */}
+                            <div className="bg-white rounded-2xl border border-slate-200 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-sm">
+                                <div className="flex items-center gap-2">
+                                    {isParticipantMode && urlMemberId ? (
+                                        <span className="text-sm font-semibold text-slate-800">
+                                            Viewing as <span className="text-emerald-700">{previewMember.name}</span> (Slot #{previewMember.slot})
+                                        </span>
+                                    ) : (
+                                        <select
+                                            aria-label="Preview member portal"
+                                            value={previewMember.id}
+                                            onChange={(e) => {
+                                                setPreviewMemberId(e.target.value);
+                                                setConfirmChecked(false);
+                                            }}
+                                            className="px-3 py-2 rounded-xl border border-slate-300 bg-slate-50 text-sm font-medium text-slate-900 cursor-pointer"
+                                        >
+                                            {orderedMembers.map((m) => (
+                                                <option key={m.id} value={m.id}>
+                                                    Slot #{m.slot} — {m.name}
+                                                </option>
+                                            ))}
+                                        </select>
+                                    )}
+                                </div>
+                                <button
+                                    type="button"
+                                    onClick={() => setMaskNames((v) => !v)}
+                                    className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-slate-100 text-slate-700 text-xs font-semibold hover:bg-slate-200 cursor-pointer"
+                                >
+                                    {maskNames ? <Eye className="w-4 h-4" /> : <EyeOff className="w-4 h-4" />}
+                                    {maskNames ? 'Show Full Names' : 'Mask Names'}
+                                </button>
+                            </div>
+
+                            {/* Personal Payout Card */}
+                            <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+                                <div className="bg-slate-900 text-white p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                                    <div>
+                                        <div className="text-xs text-slate-400">{displayGroupName}</div>
+                                        <h2 className="text-xl font-bold mt-0.5">
+                                            Slot #{previewMember.slot} — {previewMember.name}
+                                        </h2>
+                                        <div className="text-xs text-emerald-400 mt-1 tabular-nums">
+                                            Target Pot: {formatPHP(poolPerRound)} • Payout Date:{' '}
+                                            {getRoundDate(state.startDate, state.schedule, previewMember.slot - 1)}
+                                        </div>
+                                    </div>
+                                    <button
+                                        type="button"
+                                        onClick={() => {
+                                            setRoomRole('viewer');
+                                            setActiveTab('live');
+                                        }}
+                                        className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-500 cursor-pointer shrink-0"
+                                    >
+                                        <Play className="w-3.5 h-3.5" />
+                                        Watch / Replay Draw
+                                    </button>
+                                </div>
+
+                                {/* Confirmation Gate */}
+                                {!previewMember.confirmed && (
+                                    <div className="p-5 bg-amber-50 border-b border-amber-200 space-y-3">
+                                        <label className="flex items-start gap-2.5 text-xs text-amber-950 cursor-pointer">
+                                            <input
+                                                type="checkbox"
+                                                checked={confirmChecked}
+                                                onChange={(e) => setConfirmChecked(e.target.checked)}
+                                                className="mt-0.5 rounded border-amber-400 text-emerald-600 focus:ring-emerald-500"
+                                            />
+                                            <span>
+                                                I confirm my assigned payout slot (#{previewMember.slot}) and agree to the group rules (including optional capped late fee up to {state.rules.capPercent || 15}% going to {state.rules.destination}).
+                                            </span>
+                                        </label>
+                                        <button
+                                            type="button"
+                                            disabled={!confirmChecked}
+                                            onClick={() => handleConfirmMember(previewMember.id)}
+                                            className="w-full py-2.5 rounded-xl bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-700 disabled:opacity-40 cursor-pointer"
+                                        >
+                                            I Confirm My Slot & Rules
+                                        </button>
+                                    </div>
+                                )}
+
+                                {/* Live Rotation Calendar */}
+                                <div className="p-5 space-y-3">
+                                    <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500 flex items-center gap-1.5">
+                                        <Calendar className="w-3.5 h-3.5" />
+                                        Live Rotation Calendar
+                                    </h3>
+                                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+                                        {orderedMembers.map((m) => {
+                                            const myRoundPayment = getPayment(m.slot, previewMember.id);
+                                            return (
+                                                <div key={m.id} className="p-3 rounded-xl bg-slate-50 border border-slate-100 text-xs">
+                                                    <div className="flex items-center justify-between gap-1">
+                                                        <span className="font-bold text-slate-900">Round {m.slot}</span>
+                                                        <StatusBadge status={myRoundPayment.status} />
+                                                    </div>
+                                                    <div className="font-medium text-slate-700 truncate mt-1.5">
+                                                        Pot: {maskNames ? maskName(m.name, m.slot) : m.name}
+                                                    </div>
+                                                    <div className="flex items-center justify-between text-[11px] text-slate-400 mt-0.5">
+                                                        <span>{getRoundDate(state.startDate, state.schedule, m.slot - 1)}</span>
+                                                        <span className={m.payoutReceived ? 'text-emerald-600 font-semibold' : m.payoutHeld ? 'text-rose-600 font-semibold' : ''}>
+                                                            {m.payoutReceived ? 'Released' : m.payoutHeld ? 'Held' : ''}
+                                                        </span>
+                                                    </div>
+                                                </div>
+                                            );
+                                        })}
+                                    </div>
+                                </div>
+                            </div>
+
+                            {/* Organizer QR & Submit Reference */}
+                            <div className="bg-white rounded-2xl border border-slate-200 p-5 sm:p-6 shadow-sm space-y-5">
+                                <div className="flex flex-col sm:flex-row items-center gap-6">
+                                    <PaymentQR label="Scan with GCash or Maya" />
+                                    <div className="flex-1 w-full space-y-3 text-sm">
+                                        <div className="p-3 rounded-xl bg-slate-50 border border-slate-100">
+                                            <div className="text-xs text-slate-500">Organizer</div>
+                                            <div className="font-semibold text-slate-900">{state.organizerName || 'Not set (configure in Settings)'}</div>
+                                        </div>
+                                        <div className="p-3 rounded-xl bg-slate-50 border border-slate-100 flex items-center justify-between gap-2">
+                                            <div>
+                                                <div className="text-xs text-slate-500">GCash Number</div>
+                                                <div className="font-semibold text-slate-900 tabular-nums">{state.gcashNumber || 'Not set'}</div>
+                                            </div>
+                                            {state.gcashNumber && (
+                                                <button
+                                                    type="button"
+                                                    onClick={() => copyText(state.gcashNumber.replace(/\s+/g, ''), 'gcash')}
+                                                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white border border-slate-200 text-xs font-medium text-slate-700 hover:bg-slate-100 cursor-pointer"
+                                                >
+                                                    {copiedKey === 'gcash' ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
+                                                    {copiedKey === 'gcash' ? 'Copied' : 'Copy'}
+                                                </button>
+                                            )}
+                                        </div>
+                                        {state.mayaNumber && (
+                                            <div className="p-3 rounded-xl bg-slate-50 border border-slate-100 flex items-center justify-between gap-2">
+                                                <div>
+                                                    <div className="text-xs text-slate-500">Maya Number</div>
+                                                    <div className="font-semibold text-slate-900 tabular-nums">{state.mayaNumber}</div>
+                                                </div>
+                                                <button
+                                                    type="button"
+                                                    onClick={() => copyText(state.mayaNumber.replace(/\s+/g, ''), 'maya')}
+                                                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white border border-slate-200 text-xs font-medium text-slate-700 hover:bg-slate-100 cursor-pointer"
+                                                >
+                                                    {copiedKey === 'maya' ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
+                                                    {copiedKey === 'maya' ? 'Copied' : 'Copy'}
+                                                </button>
+                                            </div>
+                                        )}
+                                    </div>
+                                </div>
+
+                                <form onSubmit={handleMemberSubmitProof} className="pt-4 border-t border-slate-100 space-y-3">
+                                    <h3 className="text-sm font-bold text-slate-900">Submit Payment Reference</h3>
+                                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                                        <label className="block">
+                                            <span className="text-xs font-medium text-slate-600">Select Round</span>
+                                            <select
+                                                value={payRound}
+                                                onChange={(e) => setPayRound(Number(e.target.value))}
+                                                className="mt-1 w-full px-3 py-2 rounded-xl border border-slate-300 bg-white text-sm"
+                                            >
+                                                {rounds.map((r) => (
+                                                    <option key={r} value={r}>
+                                                        Round {r} — {formatPHP(state.contribution)}
+                                                    </option>
+                                                ))}
+                                            </select>
+                                        </label>
+                                        <label className="block">
+                                            <span className="text-xs font-medium text-slate-600">GCash / Maya Ref No. *</span>
+                                            <input
+                                                type="text"
+                                                required
+                                                placeholder="e.g., 9012 4481 3392"
+                                                value={payRef}
+                                                onChange={(e) => setPayRef(e.target.value)}
+                                                className="mt-1 w-full px-3 py-2 rounded-xl border border-slate-300 text-sm tabular-nums placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-500/30"
+                                            />
+                                        </label>
+                                    </div>
+
+                                    <label className="block">
+                                        <span className="text-xs font-medium text-slate-600 block mb-1">Receipt Screenshot (Optional)</span>
+                                        <input
+                                            type="file"
+                                            accept="image/*"
+                                            onChange={(e) => handleFilePreview(e.target.files?.[0])}
+                                            className="block w-full text-xs text-slate-500 file:mr-3 file:py-2 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-semibold file:bg-slate-100 file:text-slate-700 hover:file:bg-slate-200 cursor-pointer"
+                                        />
+                                        {payProofPreview && (
+                                            <img
+                                                src={payProofPreview}
+                                                alt="Uploaded payment receipt preview"
+                                                className="mt-2 max-h-32 rounded-xl border border-slate-200 object-contain"
+                                            />
+                                        )}
+                                    </label>
+
+                                    <button
+                                        type="submit"
+                                        className="w-full inline-flex items-center justify-center gap-2 py-2.5 rounded-xl bg-emerald-600 text-white text-sm font-semibold hover:bg-emerald-700 cursor-pointer"
+                                    >
+                                        <Send className="w-4 h-4" />
+                                        Submit Payment Reference
+                                        <ArrowRight className="w-4 h-4" />
+                                    </button>
+                                </form>
+                            </div>
+                        </>)}
+                    </div>
+                )}
+            </main>
+
+            {/* Footer Disclaimer */}
+            <footer className="max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 text-center text-xs text-slate-500 border-t border-slate-200/70 no-print">
+                Record-keeping &amp; coordination tool only — no funds are held or processed by this app.
+            </footer>
+
+            {/* ================= MODALS ================= */}
+
+            {/* Review Proof Modal */}
+            <Modal
+                open={!!reviewTarget}
+                onClose={() => setReviewTarget(null)}
+                title={reviewTarget ? `Review Proof — ${reviewTarget.member.name}` : 'Review Proof'}
+            >
+                {reviewTarget && (() => {
+                    const p = getPayment(reviewTarget.round, reviewTarget.member.id);
+                    return (
+                        <div className="space-y-4">
+                            <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 text-sm space-y-2">
+                                <div className="flex justify-between">
+                                    <span className="text-slate-500">Round</span>
+                                    <span className="font-semibold">Round {reviewTarget.round}</span>
+                                </div>
+                                <div className="flex justify-between">
+                                    <span className="text-slate-500">Reference No.</span>
+                                    <span className="font-mono font-semibold text-emerald-700">{p.refNumber}</span>
+                                </div>
+                                <div className="flex justify-between">
+                                    <span className="text-slate-500">Amount</span>
+                                    <span className="font-bold tabular-nums">{formatPHP(p.amount)}</span>
+                                </div>
+                            </div>
+                            {p.proofPreview && (
+                                <img
+                                    src={p.proofPreview}
+                                    alt="Member uploaded receipt"
+                                    className="w-full max-h-56 object-contain rounded-xl border border-slate-200"
+                                />
+                            )}
+                            <div className="grid grid-cols-2 gap-3">
+                                <button
+                                    type="button"
+                                    onClick={() => handleReviewDecision(false)}
+                                    className="py-2.5 rounded-xl bg-rose-50 text-rose-700 border border-rose-200 text-sm font-semibold hover:bg-rose-100 cursor-pointer"
+                                >
+                                    Reject
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={() => handleReviewDecision(true)}
+                                    className="py-2.5 rounded-xl bg-emerald-600 text-white text-sm font-semibold hover:bg-emerald-700 cursor-pointer"
+                                >
+                                    Approve & Mark Paid
+                                </button>
+                            </div>
+                        </div>
+                    );
+                })()}
+            </Modal>
+
+            {/* Waive Fee Modal */}
+            <Modal
+                open={!!waiveTarget}
+                onClose={() => setWaiveTarget(null)}
+                title={waiveTarget ? `Waive Late Fee — ${waiveTarget.member.name}` : 'Waive Fee'}
+            >
+                <form onSubmit={handleWaiveSubmit} className="space-y-4">
+                    <p className="text-xs text-slate-600">
+                        Removes the capped late fee for Round {waiveTarget?.round} and logs the reason in the audit log.
+                    </p>
+                    <input
+                        type="text"
+                        required
+                        placeholder="Reason (e.g., Medical emergency, payroll delay)"
+                        value={waiveReason}
+                        onChange={(e) => setWaiveReason(e.target.value)}
+                        className="w-full px-3 py-2.5 rounded-xl border border-slate-300 text-sm placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-500/30"
+                    />
+                    <div className="flex justify-end gap-2">
+                        <button
+                            type="button"
+                            onClick={() => setWaiveTarget(null)}
+                            className="px-4 py-2 rounded-xl border border-slate-200 text-sm font-medium text-slate-700 cursor-pointer"
+                        >
+                            Cancel
+                        </button>
+                        <button
+                            type="submit"
+                            className="px-4 py-2 rounded-xl bg-emerald-600 text-white text-sm font-semibold hover:bg-emerald-700 cursor-pointer"
+                        >
+                            Confirm Waiver
+                        </button>
+                    </div>
+                </form>
+            </Modal>
+
+            {/* Taglish Reminder Modal */}
+            <Modal
+                open={!!reminderTarget}
+                onClose={() => setReminderTarget(null)}
+                title={reminderTarget ? `Taglish Reminder — ${reminderTarget.member.name}` : 'Reminder'}
+            >
+                {reminderTarget && (
+                    <div className="space-y-4">
+                        <pre className="whitespace-pre-wrap font-sans text-sm leading-relaxed text-slate-800 bg-slate-50 border border-slate-200 rounded-xl p-4">
+                            {buildTaglishReminder(reminderTarget.round, reminderTarget.member)}
+                        </pre>
+                        <div className="flex justify-end gap-2">
+                            <button
+                                type="button"
+                                onClick={() => setReminderTarget(null)}
+                                className="px-4 py-2 rounded-xl border border-slate-200 text-sm font-medium text-slate-700 cursor-pointer"
+                            >
+                                Close
+                            </button>
+                            <button
+                                type="button"
+                                onClick={() => copyText(buildTaglishReminder(reminderTarget.round, reminderTarget.member), 'rem')}
+                                className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-emerald-600 text-white text-sm font-semibold hover:bg-emerald-700 cursor-pointer"
+                            >
+                                {copiedKey === 'rem' ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
+                                {copiedKey === 'rem' ? 'Copied!' : 'Copy Message'}
+                            </button>
+                        </div>
+                    </div>
+                )}
+            </Modal>
+
+            {/* Printable Statement of Account (PDF) Modal */}
+            <Modal
+                open={!!statementMember}
+                onClose={() => setStatementMember(null)}
+                title="Statement of Account (Printable PDF)"
+                maxWidth="max-w-xl"
+            >
+                {statementMember && (() => {
+                    const overdueItems = rounds
+                        .map((r) => {
+                            const p = getPayment(r, statementMember.id);
+                            if (p.status !== 'Late' && p.status !== 'Delinquent') return null;
+                            const fee = computeLateFee(p, state.contribution, state.rules, maxFeeCap);
+                            return { round: r, payment: p, principal: Number(state.contribution), fee };
+                        })
+                        .filter(Boolean);
+                    const totalPrincipal = overdueItems.reduce((sum, item) => sum + item.principal, 0);
+                    const totalFees = overdueItems.reduce((sum, item) => sum + item.fee, 0);
+                    const grandTotal = totalPrincipal + totalFees;
+
+                    return (
+                        <div className="space-y-4 text-sm">
+                            <div className="p-5 rounded-xl border border-slate-200 bg-white space-y-4">
+                                <div className="border-b border-dashed border-slate-300 pb-3 flex justify-between items-start gap-4">
+                                    <div>
+                                        <div className="text-xs font-semibold text-emerald-700">STATEMENT OF ACCOUNT</div>
+                                        <h4 className="text-lg font-bold text-slate-900">{displayGroupName}</h4>
+                                        <div className="text-xs text-slate-500">Seed: {state.draw.seed || '—'}</div>
+                                    </div>
+                                    <div className="text-right text-xs text-slate-500">
+                                        <div>
+                                            Member: <span className="font-semibold text-slate-900">{statementMember.name}</span>
+                                        </div>
+                                        <div>Payout Received: {statementMember.payoutDate || '—'}</div>
+                                    </div>
+                                </div>
+                                <div className="space-y-2">
+                                    {overdueItems.length === 0 ? (
+                                        <div className="text-xs text-slate-500">No overdue rounds currently recorded.</div>
+                                    ) : (
+                                        overdueItems.map((item) => (
+                                            <div key={item.round} className="space-y-1 pb-2 border-b border-slate-100 last:border-b-0">
+                                                <div className="flex justify-between">
+                                                    <span className="text-slate-600">
+                                                        Missed Contribution (Round {item.round} — {getRoundDate(state.startDate, state.schedule, item.round - 1)})
+                                                    </span>
+                                                    <span className="font-semibold tabular-nums">{formatPHP(item.principal)}</span>
+                                                </div>
+                                                {item.fee > 0 ? (
+                                                    <div className="flex justify-between text-xs">
+                                                        <span className="text-slate-500">
+                                                            Capped Late Fee (Max {state.rules.capPercent || 15}% → {state.rules.destination})
+                                                        </span>
+                                                        <span className="font-semibold tabular-nums text-amber-700">{formatPHP(item.fee)}</span>
+                                                    </div>
+                                                ) : item.payment.waived ? (
+                                                    <div className="text-xs text-emerald-700">Late fee waived ({item.payment.waiveReason || 'Approved'})</div>
+                                                ) : null}
+                                            </div>
+                                        ))
+                                    )}
+                                    <div className="pt-3 border-t border-slate-200 flex justify-between items-center">
+                                        <span className="font-bold text-slate-900">Total Balance Owed</span>
+                                        <span className="text-xl font-bold text-rose-700 tabular-nums">
+                                            {formatPHP(grandTotal)}
+                                        </span>
+                                    </div>
+                                </div>
+                            </div>
+                            <div className="flex justify-end gap-2 no-print">
+                                <button
+                                    type="button"
+                                    onClick={() => setStatementMember(null)}
+                                    className="px-4 py-2 rounded-xl border border-slate-200 text-sm font-medium text-slate-700 cursor-pointer"
+                                >
+                                    Close
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={() => window.print()}
+                                    className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-slate-900 text-white text-sm font-semibold hover:bg-slate-800 cursor-pointer"
+                                >
+                                    <FileText className="w-4 h-4" />
+                                    Print / Save PDF
+                                </button>
+                            </div>
+                        </div>
+                    );
+                })()}
+            </Modal>
+
+            {/* Group Settings Modal */}
+            <Modal open={showSettingsModal} onClose={() => setShowSettingsModal(false)} title="Group Settings">
+                <div className="space-y-4 text-sm">
+                    <label className="block">
+                        <span className="text-xs font-medium text-slate-600">Organizer Name</span>
+                        <input
+                            type="text"
+                            placeholder="Enter organizer name"
+                            value={state.organizerName}
+                            onChange={(e) => setState({ ...state, organizerName: e.target.value })}
+                            className="mt-1 w-full px-3 py-2 rounded-xl border border-slate-300 placeholder:text-slate-400"
+                        />
+                    </label>
+                    <div className="grid grid-cols-2 gap-3">
+                        <label className="block">
+                            <span className="text-xs font-medium text-slate-600">GCash Number</span>
+                            <input
+                                type="text"
+                                placeholder="09XX XXX XXXX"
+                                value={state.gcashNumber}
+                                onChange={(e) => setState({ ...state, gcashNumber: e.target.value })}
+                                className="mt-1 w-full px-3 py-2 rounded-xl border border-slate-300 tabular-nums placeholder:text-slate-400"
+                            />
+                        </label>
+                        <label className="block">
+                            <span className="text-xs font-medium text-slate-600">Maya Number</span>
+                            <input
+                                type="text"
+                                placeholder="09XX XXX XXXX"
+                                value={state.mayaNumber}
+                                onChange={(e) => setState({ ...state, mayaNumber: e.target.value })}
+                                className="mt-1 w-full px-3 py-2 rounded-xl border border-slate-300 tabular-nums placeholder:text-slate-400"
+                            />
+                        </label>
+                    </div>
+                    <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
+                        <div className="flex items-center justify-between gap-2">
+                            <div>
+                                <div className="text-xs font-semibold text-slate-900">Cloud Sync</div>
+                                <div className="text-[11px] text-slate-500">
+                                    {cloudMeta?.groupId
+                                        ? `Group ID: ${cloudMeta.groupId} (${cloudStatus})`
+                                        : 'Saved locally until uploaded (auto-uploads once you add a group name & 2+ members).'}
+                                </div>
+                            </div>
+                            {!cloudMeta?.groupId && (
+                                <button
+                                    type="button"
+                                    onClick={() => handleUploadToCloud({ silent: false })}
+                                    disabled={cloudStatus === 'syncing'}
+                                    className="px-3 py-1.5 rounded-lg bg-slate-900 text-white text-xs font-semibold hover:bg-slate-800 disabled:opacity-50 cursor-pointer shrink-0"
+                                >
+                                    {cloudStatus === 'syncing' ? 'Uploading...' : 'Upload to Cloud'}
+                                </button>
+                            )}
+                        </div>
+
+                        {cloudMeta?.groupId ? (
+                            <div className="pt-2.5 border-t border-slate-200 space-y-2">
+                                <div className="flex items-center justify-between gap-2">
+                                    <span className="text-xs font-semibold text-slate-800">Organizer Recovery PIN / Passphrase</span>
+                                    <span
+                                        className={`px-2 py-0.5 rounded-full text-[10px] font-semibold border ${hasRecoveryPin
+                                            ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                                            : 'bg-amber-50 text-amber-800 border-amber-200'
+                                            }`}
+                                    >
+                                        {hasRecoveryPin ? 'PIN Protected' : 'Not Set'}
+                                    </span>
+                                </div>
+                                <p className="text-[11px] text-slate-500">
+                                    Set a PIN or passphrase to unlock Organizer controls for this group on your phone or another browser.
+                                </p>
+                                <form onSubmit={handleSaveRecoveryPin} className="flex gap-2">
+                                    <input
+                                        type="password"
+                                        minLength={4}
+                                        maxLength={64}
+                                        placeholder="4+ char PIN or passphrase"
+                                        value={recoveryPinInput}
+                                        onChange={(e) => setRecoveryPinInput(e.target.value)}
+                                        className="flex-1 px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-xs placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-500/30"
+                                    />
+                                    <button
+                                        type="submit"
+                                        disabled={savingRecoveryPin || recoveryPinInput.trim().length < 4}
+                                        className="px-3 py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-700 disabled:opacity-50 cursor-pointer shrink-0"
+                                    >
+                                        {savingRecoveryPin ? 'Saving...' : hasRecoveryPin ? 'Update PIN' : 'Save PIN'}
+                                    </button>
+                                </form>
+                                <button
+                                    type="button"
+                                    onClick={() => copyText(joinLink, 'host-link')}
+                                    className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700 hover:underline cursor-pointer"
+                                >
+                                    {copiedKey === 'host-link' ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
+                                    {copiedKey === 'host-link' ? 'Group link copied!' : 'Copy group link for another device'}
+                                </button>
+                            </div>
+                        ) : (
+                            <form onSubmit={(e) => handleUnlockOrganizer(e, unlockGroupIdInput)} className="pt-2.5 border-t border-slate-200 space-y-2">
+                                <div className="text-xs font-semibold text-slate-800">Recover Existing Group on This Device</div>
+                                <div className="grid grid-cols-2 gap-2">
+                                    <input
+                                        type="text"
+                                        placeholder="Group ID"
+                                        value={unlockGroupIdInput}
+                                        onChange={(e) => setUnlockGroupIdInput(e.target.value)}
+                                        className="px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-xs placeholder:text-slate-400"
+                                    />
+                                    <input
+                                        type="password"
+                                        placeholder="Recovery PIN"
+                                        value={unlockPinInput}
+                                        onChange={(e) => setUnlockPinInput(e.target.value)}
+                                        className="px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-xs placeholder:text-slate-400"
+                                    />
+                                </div>
+                                {unlockError && <p className="text-[11px] text-rose-600 font-medium">{unlockError}</p>}
+                                <button
+                                    type="submit"
+                                    disabled={unlocking || !unlockGroupIdInput.trim() || unlockPinInput.trim().length < 4}
+                                    className="w-full py-1.5 rounded-lg bg-slate-800 text-white text-xs font-semibold hover:bg-slate-900 disabled:opacity-50 cursor-pointer"
+                                >
+                                    {unlocking ? 'Unlocking...' : 'Unlock Organizer Controls'}
+                                </button>
+                            </form>
+                        )}
+                    </div>
+                    <div className="pt-3 border-t border-slate-100 flex items-center justify-between">
+                        <button
+                            type="button"
+                            onClick={handleResetData}
+                            className="inline-flex items-center gap-1.5 text-xs font-semibold text-rose-600 hover:underline cursor-pointer"
+                        >
+                            <RotateCcw className="w-3.5 h-3.5" />
+                            Clear All Data
+                        </button>
+                        <button
+                            type="button"
+                            onClick={() => setShowSettingsModal(false)}
+                            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-700 cursor-pointer"
+                        >
+                            <RefreshCw className="w-3.5 h-3.5" />
+                            Done
+                        </button>
+                    </div>
+                </div>
+            </Modal>
+
+            {/* Organizer Unlock Modal (for recovering host access on phone / another browser) */}
+            <Modal
+                open={showUnlockModal}
+                onClose={() => {
+                    setShowUnlockModal(false);
+                    setUnlockError('');
+                }}
+                title="Organizer Unlock"
+            >
+                <form onSubmit={(e) => handleUnlockOrganizer(e, activeGroupId || '')} className="space-y-4 text-sm">
+                    <p className="text-xs text-slate-600">
+                        {hasRecoveryPin
+                            ? `Enter the Recovery PIN or passphrase for ${displayGroupName} to manage this group from this device.`
+                            : 'No Recovery PIN has been set for this group yet. Open Settings on your original Organizer browser to set one first.'}
+                    </p>
+                    {hasRecoveryPin && (
+                        <>
+                            <label className="block">
+                                <span className="text-xs font-medium text-slate-600">Recovery PIN / Passphrase</span>
+                                <input
+                                    type="password"
+                                    required
+                                    placeholder="Enter recovery PIN or passphrase"
+                                    value={unlockPinInput}
+                                    onChange={(e) => {
+                                        setUnlockPinInput(e.target.value);
+                                        setUnlockError('');
+                                    }}
+                                    className="mt-1 w-full px-3 py-2 rounded-xl border border-slate-300 text-sm placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-500/30"
+                                />
+                            </label>
+                            {unlockError && <p className="text-xs font-medium text-rose-600">{unlockError}</p>}
+                            <div className="flex justify-end gap-2">
+                                <button
+                                    type="button"
+                                    onClick={() => setShowUnlockModal(false)}
+                                    className="px-4 py-2 rounded-xl border border-slate-200 text-sm font-medium text-slate-700 cursor-pointer"
+                                >
+                                    Cancel
+                                </button>
+                                <button
+                                    type="submit"
+                                    disabled={unlocking || unlockPinInput.trim().length < 4}
+                                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-slate-900 text-white text-sm font-semibold hover:bg-slate-800 disabled:opacity-50 cursor-pointer"
+                                >
+                                    <Lock className="w-4 h-4" />
+                                    {unlocking ? 'Unlocking...' : 'Unlock Organizer Controls'}
+                                </button>
+                            </div>
+                        </>
+                    )}
+                </form>
+            </Modal>
+
+            {/* Toast */}
+            {toast && (
+                <div
+                    role="status"
+                    aria-live="polite"
+                    className={`fixed bottom-5 right-5 z-50 px-4 py-3 rounded-xl shadow-lg text-sm font-medium flex items-center gap-2 border no-print ${toast.tone === 'warn'
+                        ? 'bg-amber-50 text-amber-900 border-amber-200'
+                        : 'bg-slate-900 text-white border-slate-800'
+                        }`}
+                >
+                    {toast.tone === 'warn' ? (
+                        <AlertTriangle className="w-4 h-4 text-amber-600" />
+                    ) : (
+                        <CheckCircle2 className="w-4 h-4 text-emerald-400" />
+                    )}
+                    {toast.message}
+                </div>
+            )}
+        </div>
+    );
+}
