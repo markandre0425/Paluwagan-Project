@@ -534,19 +534,29 @@ function mergeRemoteIntoOrganizerState(local, remote) {
 }
 
 // --- INLINE SVG SPINNING WHEEL ---
-function SpinningWheel({ members, rotation, reducedMotion }) {
-    if (!members || members.length < 2) {
+function SpinningWheel({
+    pool,
+    totalMembers,
+    memberColorMap,
+    rotation,
+    spinDurationMs,
+    spinStatus,
+    hasDrawn,
+    isAnimating,
+}) {
+    if (!totalMembers || totalMembers < 2) {
         return (
             <div className="py-12 text-center text-sm text-slate-500">
                 Add at least 2 members to spin the wheel.
             </div>
         );
     }
-    const count = members.length;
+    const activePool = pool && pool.length > 0 ? pool : [];
+    const count = activePool.length;
     const cx = 135;
     const cy = 135;
     const r = 122;
-    const sliceAngle = 360 / count;
+    const sliceAngle = count > 0 ? 360 / count : 360;
 
     const describeArc = (idx) => {
         const startAngle = (idx * sliceAngle - 90) * (Math.PI / 180);
@@ -559,58 +569,130 @@ function SpinningWheel({ members, rotation, reducedMotion }) {
         return `M ${cx} ${cy} L ${x1} ${y1} A ${r} ${r} 0 ${largeArc} 1 ${x2} ${y2} Z`;
     };
 
+    const statusLabel = (() => {
+        if (spinStatus?.phase === 'spinning') {
+            return `Spin ${spinStatus.step} of ${spinStatus.total} — Drawing Slot #${spinStatus.slot}...`;
+        }
+        if (spinStatus?.phase === 'revealed') {
+            return `Slot #${spinStatus.slot} drawn: ${spinStatus.winnerName}`;
+        }
+        if (hasDrawn && !isAnimating) {
+            return `All ${totalMembers} spins complete`;
+        }
+        return `Ready — spins ${totalMembers} times (1 per slot)`;
+    })();
+
     return (
-        <div className="relative flex flex-col items-center justify-center py-2">
-            <div className="z-10 -mb-2.5 w-0 h-0 border-l-[10px] border-l-transparent border-r-[10px] border-r-transparent border-t-[16px] border-t-slate-900 drop-shadow-sm" />
-            <svg
-                width="270"
-                height="270"
-                viewBox="0 0 270 270"
-                className="drop-shadow-sm max-w-full h-auto"
-                style={{
-                    transform: `rotate(${rotation}deg)`,
-                    transition: reducedMotion ? 'transform 0.15s linear' : 'transform 2.8s cubic-bezier(0.16, 1, 0.3, 1)',
-                }}
-            >
-                {members.map((m, idx) => {
-                    const midAngle = (idx * sliceAngle + sliceAngle / 2 - 90) * (Math.PI / 180);
-                    const tx = cx + r * 0.63 * Math.cos(midAngle);
-                    const ty = cy + r * 0.63 * Math.sin(midAngle);
-                    const textRot = idx * sliceAngle + sliceAngle / 2;
-                    return (
-                        <g key={m.id}>
-                            <path
-                                d={describeArc(idx)}
-                                fill={LANE_COLORS[idx % LANE_COLORS.length]}
+        <div className="relative flex flex-col items-center justify-center py-2 gap-3">
+            <div className="relative flex flex-col items-center justify-center">
+                <div className="z-10 -mb-2.5 w-0 h-0 border-l-[10px] border-l-transparent border-r-[10px] border-r-transparent border-t-[16px] border-t-slate-900 drop-shadow-sm" />
+                <svg
+                    width="270"
+                    height="270"
+                    viewBox="0 0 270 270"
+                    className="drop-shadow-sm max-w-full h-auto"
+                    style={{
+                        transform: `rotate(${rotation}deg)`,
+                        transition:
+                            spinDurationMs > 0
+                                ? `transform ${spinDurationMs}ms cubic-bezier(0.16, 1, 0.3, 1)`
+                                : 'none',
+                    }}
+                    aria-label="Mystery spinning wheel"
+                >
+                    {count === 1 ? (
+                        <g key={activePool[0].id}>
+                            <circle
+                                cx={cx}
+                                cy={cy}
+                                r={r}
+                                fill={LANE_COLORS[(memberColorMap[activePool[0].id] ?? 0) % LANE_COLORS.length]}
                                 stroke="#ffffff"
                                 strokeWidth="2"
                             />
                             <text
-                                x={tx}
-                                y={ty}
+                                x={cx}
+                                y={cy - r * 0.56}
                                 fill="#ffffff"
-                                fontSize="11"
-                                fontWeight="700"
+                                fontSize="18"
+                                fontWeight="800"
                                 textAnchor="middle"
                                 dominantBaseline="middle"
-                                transform={`rotate(${textRot}, ${tx}, ${ty})`}
                             >
-                                {m.name.split(' ')[0]}
+                                ?
                             </text>
                         </g>
-                    );
-                })}
-                <circle cx={cx} cy={cy} r="23" fill="#0f172a" stroke="#ffffff" strokeWidth="3" />
-                <text x={cx} y={cy} fill="#ffffff" fontSize="9" fontWeight="700" textAnchor="middle" dominantBaseline="middle">
-                    PH
-                </text>
-            </svg>
+                    ) : (
+                        activePool.map((m, idx) => {
+                            const midAngle = (idx * sliceAngle + sliceAngle / 2 - 90) * (Math.PI / 180);
+                            const tx = cx + r * 0.63 * Math.cos(midAngle);
+                            const ty = cy + r * 0.63 * Math.sin(midAngle);
+                            const textRot = idx * sliceAngle + sliceAngle / 2;
+                            const colorIdx = memberColorMap[m.id] ?? idx;
+                            return (
+                                <g key={m.id}>
+                                    <path
+                                        d={describeArc(idx)}
+                                        fill={LANE_COLORS[colorIdx % LANE_COLORS.length]}
+                                        stroke="#ffffff"
+                                        strokeWidth="2"
+                                    />
+                                    <text
+                                        x={tx}
+                                        y={ty}
+                                        fill="#ffffff"
+                                        fontSize="14"
+                                        fontWeight="800"
+                                        textAnchor="middle"
+                                        dominantBaseline="middle"
+                                        transform={`rotate(${textRot}, ${tx}, ${ty})`}
+                                    >
+                                        ?
+                                    </text>
+                                </g>
+                            );
+                        })
+                    )}
+                    <circle cx={cx} cy={cy} r="23" fill="#0f172a" stroke="#ffffff" strokeWidth="3" />
+                    <text
+                        x={cx}
+                        y={cy}
+                        fill="#ffffff"
+                        fontSize="10"
+                        fontWeight="700"
+                        textAnchor="middle"
+                        dominantBaseline="middle"
+                    >
+                        {count > 0 ? `${count} left` : 'PH'}
+                    </text>
+                </svg>
+            </div>
+            <div
+                aria-live="polite"
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold border tabular-nums ${
+                    spinStatus?.phase === 'revealed'
+                        ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                        : 'bg-white text-slate-700 border-slate-200'
+                }`}
+            >
+                {spinStatus?.phase === 'revealed' && <Award className="w-3.5 h-3.5 text-emerald-600 shrink-0" />}
+                <span>{statusLabel}</span>
+            </div>
         </div>
     );
 }
 
-// --- DUCK RACE LANES ---
-function DuckRaceTrack({ members, duckProgress, finishedRanks }) {
+// --- UNIFIED WATER DUCK RACETRACK ---
+function DuckRaceTrack({
+    members,
+    memberColorMap,
+    duckProgress,
+    duckBob,
+    finishedRanks,
+    revealedOrder,
+    isAnimating,
+    hasDrawn,
+}) {
     if (!members || members.length < 2) {
         return (
             <div className="py-12 text-center text-sm text-slate-500">
@@ -618,58 +700,129 @@ function DuckRaceTrack({ members, duckProgress, finishedRanks }) {
             </div>
         );
     }
+
+    const memberById = Object.fromEntries(members.map((m) => [m.id, m]));
+    const trackHeaderHeight = 30;
+    const laneHeight = 44;
+    const arenaHeight = Math.max(196, members.length * laneHeight + trackHeaderHeight + 12);
+
     return (
-        <div className="space-y-3 py-1">
-            {members.map((m, idx) => {
-                const pct = Math.min(100, Math.max(0, duckProgress[m.id] ?? 0));
-                const rank = finishedRanks[m.id];
-                return (
-                    <div key={m.id} className="space-y-1">
-                        <div className="flex items-center justify-between text-xs">
-                            <span className="font-semibold text-slate-800">{m.name}</span>
-                            {rank ? (
-                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-bold tabular-nums">
-                                    <Award className="w-3 h-3" /> #{rank}
-                                </span>
-                            ) : (
-                                <span className="text-slate-400 tabular-nums">{Math.round(pct)}%</span>
-                            )}
-                        </div>
-                        <div className="relative h-9 rounded-full bg-sky-100/80 border border-sky-200 overflow-hidden px-1">
-                            {/* Finish Line */}
+        <div className="space-y-3">
+            <div
+                className="relative rounded-2xl border border-sky-200 bg-sky-100 overflow-hidden select-none"
+                style={{ height: `${arenaHeight}px` }}
+                aria-label={`Unified duck racetrack with ${members.length} racers`}
+            >
+                {/* Top Track Header */}
+                <div
+                    className="relative z-20 flex items-center justify-between px-3.5 bg-sky-200/75 border-b border-sky-300/60 text-[11px] font-semibold text-sky-900"
+                    style={{ height: `${trackHeaderHeight}px` }}
+                >
+                    <span>Start Gate</span>
+                    <span>Water Arena • {members.length} Racers</span>
+                    <span>Finish</span>
+                </div>
+
+                {/* Racing Pool Area */}
+                <div
+                    className="relative w-full"
+                    style={{ height: `${arenaHeight - trackHeaderHeight}px` }}
+                >
+                    {/* Start Gate Zone */}
+                    <div
+                        className="absolute left-0 top-0 bottom-0 w-12 border-r-2 border-dashed border-sky-400/80 bg-sky-200/45 pointer-events-none"
+                        aria-hidden="true"
+                    />
+
+                    {/* Checkered Finish Line */}
+                    <div
+                        className="absolute right-0 top-0 bottom-0 w-5 finish-checkered border-l border-slate-900/20 pointer-events-none"
+                        aria-hidden="true"
+                    />
+
+                    {/* Subtle Water Lane Guides */}
+                    <div className="absolute inset-0 flex flex-col pointer-events-none" aria-hidden="true">
+                        {members.map((m, idx) => (
                             <div
-                                className="absolute right-2 top-0 bottom-0 w-1.5 bg-slate-900/20"
-                                aria-hidden="true"
+                                key={`lane-${m.id}`}
+                                className={`flex-1 ${idx > 0 ? 'border-t border-dashed border-sky-300/60' : ''}`}
                             />
-                            {/* Progress Fill (GPU-composited scaleX) */}
-                            <div
-                                className="absolute inset-0 opacity-20 rounded-full origin-left"
-                                style={{
-                                    transform: `scaleX(${pct / 100})`,
-                                    backgroundColor: LANE_COLORS[idx % LANE_COLORS.length],
-                                }}
-                            />
-                            {/* Duck Badge (GPU-composited translateX) */}
-                            <div className="absolute inset-y-0 left-1 right-10 pointer-events-none">
-                                <div
-                                    className="h-full w-full flex items-center"
-                                    style={{ transform: `translateX(${pct}%)` }}
-                                >
+                        ))}
+                    </div>
+
+                    {/* All Racers Inside One Shared Arena */}
+                    <div className="absolute inset-y-0 left-2 right-28 flex flex-col">
+                        {members.map((m, idx) => {
+                            const pct = Math.min(100, Math.max(0, duckProgress[m.id] ?? 0));
+                            const bobPx = duckBob[m.id] ?? 0;
+                            const rank = finishedRanks[m.id];
+                            const colorIdx = memberColorMap[m.id] ?? idx;
+                            return (
+                                <div key={m.id} className="relative flex-1 flex items-center">
                                     <div
-                                        className="flex items-center justify-center w-8 h-8 rounded-full shadow-sm border-2 border-white text-sm select-none"
+                                        className="w-full flex items-center will-change-transform"
                                         style={{
-                                            backgroundColor: LANE_COLORS[idx % LANE_COLORS.length],
+                                            transform: `translate3d(${pct}%, ${bobPx.toFixed(1)}px, 0)`,
                                         }}
-                                        aria-label={`${m.name} duck at ${Math.round(pct)}%`}
                                     >
-                                        <span role="img" aria-hidden="true">🦆</span>
+                                        <div
+                                            className="relative inline-flex items-center gap-1 px-2 h-8 rounded-full shadow-sm border-2 border-white text-white text-xs font-bold tabular-nums"
+                                            style={{
+                                                backgroundColor: LANE_COLORS[colorIdx % LANE_COLORS.length],
+                                            }}
+                                            aria-label={
+                                                rank
+                                                    ? `Racer #${idx + 1} finished in slot #${rank}`
+                                                    : `Racer #${idx + 1}`
+                                            }
+                                        >
+                                            <span role="img" aria-hidden="true" className="text-sm leading-none">
+                                                🦆
+                                            </span>
+                                            <span>#{idx + 1}</span>
+                                            {rank && (
+                                                <span className="ml-0.5 px-1.5 py-0.5 rounded-full bg-emerald-100 text-emerald-900 text-[10px] font-extrabold leading-none">
+                                                    Slot {rank}
+                                                </span>
+                                            )}
+                                        </div>
                                     </div>
                                 </div>
-                            </div>
-                        </div>
+                            );
+                        })}
                     </div>
-                );
-            })}
+                </div>
+            </div>
+
+            {/* Live Finish Strip (names reveal only as ducks cross the finish line) */}
+            <div
+                aria-live="polite"
+                className="flex flex-wrap items-center gap-1.5 min-h-[30px] px-3 py-1.5 rounded-xl bg-white border border-slate-200 text-xs"
+            >
+                {revealedOrder.length === 0 ? (
+                    <span className="text-slate-500">
+                        {isAnimating
+                            ? 'Racers are underway — names reveal as they cross the finish line'
+                            : hasDrawn
+                                ? 'Replay to watch the live finish reveal'
+                                : `All ${members.length} racers lined up — names reveal at the finish line`}
+                    </span>
+                ) : (
+                    revealedOrder.map((id, idx) => {
+                        const member = memberById[id];
+                        if (!member) return null;
+                        return (
+                            <span
+                                key={id}
+                                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200 font-semibold tabular-nums"
+                            >
+                                <span className="font-bold">#{idx + 1}</span>
+                                <span>{member.name.split(' ')[0]}</span>
+                            </span>
+                        );
+                    })
+                )}
+            </div>
         </div>
     );
 }
@@ -710,9 +863,26 @@ export default function App() {
     // Draw animation states
     const [drawMode, setDrawMode] = useState(() => state.draw.mode || 'wheel');
     const [wheelRotation, setWheelRotation] = useState(0);
+    const [wheelSpinDurationMs, setWheelSpinDurationMs] = useState(0);
+    const [wheelPoolIds, setWheelPoolIds] = useState(null);
+    const [spinStatus, setSpinStatus] = useState(null);
     const [duckProgress, setDuckProgress] = useState({});
+    const [duckBob, setDuckBob] = useState({});
     const [finishedRanks, setFinishedRanks] = useState({});
+    const [revealedOrder, setRevealedOrder] = useState([]);
     const [isAnimating, setIsAnimating] = useState(false);
+
+    const memberColorMap = useMemo(
+        () => Object.fromEntries(state.members.map((m, idx) => [m.id, idx])),
+        [state.members]
+    );
+
+    const activeWheelPool = useMemo(() => {
+        if (!wheelPoolIds) return state.members;
+        const map = Object.fromEntries(state.members.map((m) => [m.id, m]));
+        const resolved = wheelPoolIds.map((id) => map[id]).filter(Boolean);
+        return resolved.length > 0 ? resolved : state.members;
+    }, [wheelPoolIds, state.members]);
 
     // Refs for clean timer / RAF cancellation
     const rafRef = useRef(null);
@@ -1215,9 +1385,19 @@ export default function App() {
             }
             clearAnimations();
             setIsAnimating(true);
+            setRevealedOrder([]);
+            setFinishedRanks({});
+            setDuckProgress({});
+            setDuckBob({});
+            setSpinStatus(null);
+            setWheelPoolIds(null);
+            setWheelSpinDurationMs(0);
 
             const shuffled = seededShuffle(state.members, seedToUse);
             const nextOrder = shuffled.map((m) => m.id);
+            const targetOrder =
+                isReplay && state.draw.order.length === state.members.length ? state.draw.order : nextOrder;
+            const memberMap = Object.fromEntries(state.members.map((m) => [m.id, m]));
 
             setState((prev) => ({
                 ...prev,
@@ -1227,6 +1407,9 @@ export default function App() {
 
             const finishDraw = () => {
                 setIsAnimating(false);
+                setWheelPoolIds(null);
+                setWheelSpinDurationMs(0);
+                setRevealedOrder(targetOrder);
                 setState((prev) => ({
                     ...prev,
                     members: isReplay
@@ -1239,7 +1422,7 @@ export default function App() {
                             mode: modeToUse,
                             drawnAt: nowTimestamp(),
                             status: 'Pending Confirmation',
-                            order: nextOrder,
+                            order: targetOrder,
                         },
                     liveRoom: { ...prev.liveRoom, status: 'Draw Complete' },
                     auditLog: isReplay
@@ -1255,67 +1438,150 @@ export default function App() {
             };
 
             if (modeToUse === 'wheel') {
-                // Align 12 o'clock pointer to Slot #1 winner deterministically
-                const winnerId = isReplay ? (state.draw.order[0] || nextOrder[0]) : nextOrder[0];
-                const winnerIdx = Math.max(0, state.members.findIndex((m) => m.id === winnerId));
-                const sliceAngle = 360 / state.members.length;
-                const winnerCenter = winnerIdx * sliceAngle + sliceAngle / 2;
-                const targetMod = (360 - (winnerCenter % 360)) % 360;
-                setWheelRotation((prev) => {
-                    const currentMod = ((prev % 360) + 360) % 360;
-                    const deltaToTarget = (targetMod - currentMod + 360) % 360;
-                    return prev + 1080 + deltaToTarget;
-                });
-                const duration = reducedMotion ? 220 : 2850;
-                const t = setTimeout(finishDraw, duration);
-                timersRef.current.push(t);
+                // Sequential N-spin draw: 1 spin per participant, removing each winner from the wheel
+                const runSpinStep = (stepIdx) => {
+                    if (stepIdx >= targetOrder.length) {
+                        finishDraw();
+                        return;
+                    }
+                    const remainingMembers = targetOrder
+                        .slice(stepIdx)
+                        .map((id) => memberMap[id])
+                        .filter(Boolean);
+                    const pool = seededShuffle(remainingMembers, `${seedToUse}:spin:${stepIdx}`);
+                    const winnerId = targetOrder[stepIdx];
+                    const winnerIdx = Math.max(0, pool.findIndex((m) => m.id === winnerId));
+                    const sliceAngle = 360 / pool.length;
+                    const winnerCenter = winnerIdx * sliceAngle + sliceAngle / 2;
+                    const targetMod = (360 - (winnerCenter % 360)) % 360;
+
+                    setWheelPoolIds(pool.map((m) => m.id));
+                    setWheelSpinDurationMs(0);
+                    setWheelRotation(0);
+                    setSpinStatus({
+                        step: stepIdx + 1,
+                        total: targetOrder.length,
+                        slot: stepIdx + 1,
+                        phase: 'spinning',
+                        winnerName: '',
+                    });
+
+                    const resetDelay = reducedMotion ? 10 : 35;
+                    const tStart = setTimeout(() => {
+                        const spinMs = reducedMotion ? 20 : pool.length === 1 ? 950 : 1450;
+                        const extraTurns = pool.length === 1 ? 720 : 1080;
+                        setWheelSpinDurationMs(spinMs);
+                        setWheelRotation(extraTurns + targetMod);
+
+                        const tReveal = setTimeout(() => {
+                            setRevealedOrder((prev) => (prev.includes(winnerId) ? prev : [...prev, winnerId]));
+                            setSpinStatus({
+                                step: stepIdx + 1,
+                                total: targetOrder.length,
+                                slot: stepIdx + 1,
+                                phase: 'revealed',
+                                winnerName: memberMap[winnerId]?.name || '',
+                            });
+
+                            const pauseMs = reducedMotion ? 15 : 680;
+                            const tNext = setTimeout(() => {
+                                runSpinStep(stepIdx + 1);
+                            }, pauseMs);
+                            timersRef.current.push(tNext);
+                        }, spinMs + (reducedMotion ? 10 : 50));
+                        timersRef.current.push(tReveal);
+                    }, resetDelay);
+                    timersRef.current.push(tStart);
+                };
+
+                runSpinStep(0);
             } else {
-                // Duck Race via requestAnimationFrame with deterministic finish times matching nextOrder
+                // Unified Duck Race via requestAnimationFrame with deterministic multi-wave surges matching targetOrder
                 const rankMap = {};
-                nextOrder.forEach((id, idx) => {
+                targetOrder.forEach((id, idx) => {
                     rankMap[id] = idx + 1;
                 });
 
                 if (reducedMotion) {
                     const donePct = {};
+                    const zeroBob = {};
                     state.members.forEach((m) => {
                         donePct[m.id] = 100;
+                        zeroBob[m.id] = 0;
                     });
                     setDuckProgress(donePct);
+                    setDuckBob(zeroBob);
                     setFinishedRanks(rankMap);
-                    const t = setTimeout(finishDraw, 200);
+                    setRevealedOrder(targetOrder);
+                    const t = setTimeout(finishDraw, 180);
                     timersRef.current.push(t);
                     return;
                 }
 
-                const baseDuration = 2200;
-                const gapPerRank = 260;
+                const raceRng = mulberry32(xmur3(`${seedToUse}:race`)());
+                const racerParams = {};
+                state.members.forEach((m) => {
+                    racerParams[m.id] = {
+                        freq1: 1.6 + raceRng() * 1.4,
+                        phase1: raceRng() * Math.PI * 2,
+                        amp1: 4.5 + raceRng() * 4.5,
+                        freq2: 3.1 + raceRng() * 2.0,
+                        phase2: raceRng() * Math.PI * 2,
+                        amp2: 2.0 + raceRng() * 2.5,
+                        bobFreq: 0.9 + raceRng() * 0.5,
+                        bobPhase: raceRng() * Math.PI * 2,
+                    };
+                });
+
+                const baseDuration = 3200;
+                const gapPerRank = 420;
                 const totalDuration = baseDuration + (state.members.length - 1) * gapPerRank;
                 const startTime = performance.now();
-                setFinishedRanks({});
+                const revealedSet = new Set();
 
                 const step = (now) => {
                     const elapsed = now - startTime;
                     const nextPct = {};
+                    const nextBob = {};
                     const nextRanks = {};
+                    let didRevealNew = false;
 
                     state.members.forEach((m) => {
                         const rank = rankMap[m.id] || 1;
+                        const p = racerParams[m.id];
                         const targetTime = baseDuration + (rank - 1) * gapPerRank;
                         const tNorm = Math.min(1, elapsed / targetTime);
-                        // Smooth ease with tiny deterministic wave
-                        const wave = tNorm < 1 ? Math.sin(tNorm * Math.PI * 3 + rank) * 2.2 : 0;
-                        const eased = 1 - Math.pow(1 - tNorm, 2.2);
-                        nextPct[m.id] = Math.min(100, Math.max(0, eased * 100 + wave));
+
                         if (tNorm >= 1) {
+                            nextPct[m.id] = 100;
+                            nextBob[m.id] = 0;
                             nextRanks[m.id] = rank;
+                            if (!revealedSet.has(m.id)) {
+                                revealedSet.add(m.id);
+                                didRevealNew = true;
+                            }
+                        } else {
+                            const eased = 1 - Math.pow(1 - tNorm, 1.85);
+                            const envelope = Math.sin(tNorm * Math.PI);
+                            const surge =
+                                envelope *
+                                (Math.sin(tNorm * Math.PI * p.freq1 + p.phase1) * p.amp1 +
+                                    Math.sin(tNorm * Math.PI * p.freq2 + p.phase2) * p.amp2);
+                            nextPct[m.id] = Math.min(99.2, Math.max(0, eased * 100 + surge));
+                            nextBob[m.id] = Math.sin(elapsed * 0.008 * p.bobFreq + p.bobPhase) * 3;
                         }
                     });
 
                     setDuckProgress(nextPct);
+                    setDuckBob(nextBob);
                     setFinishedRanks(nextRanks);
+                    if (didRevealNew) {
+                        setRevealedOrder(
+                            Array.from(revealedSet).sort((a, b) => (rankMap[a] || 999) - (rankMap[b] || 999))
+                        );
+                    }
 
-                    if (elapsed < totalDuration + 120) {
+                    if (elapsed < totalDuration + 160) {
                         rafRef.current = requestAnimationFrame(step);
                     } else {
                         rafRef.current = null;
@@ -1738,8 +2004,13 @@ export default function App() {
         setPayRound(1);
         setPreviewMemberId('');
         setWheelRotation(0);
+        setWheelSpinDurationMs(0);
+        setWheelPoolIds(null);
+        setSpinStatus(null);
         setDuckProgress({});
+        setDuckBob({});
         setFinishedRanks({});
+        setRevealedOrder([]);
         setIsAnimating(false);
         setConfirmReset(false);
         setCloudLoadError('');
@@ -2119,12 +2390,26 @@ export default function App() {
 
                                     <div className="bg-slate-50 rounded-2xl border border-slate-100 p-4 sm:p-6">
                                         {drawMode === 'wheel' ? (
-                                            <SpinningWheel members={state.members} rotation={wheelRotation} reducedMotion={reducedMotion} />
+                                            <SpinningWheel
+                                                pool={activeWheelPool}
+                                                totalMembers={state.members.length}
+                                                memberColorMap={memberColorMap}
+                                                rotation={wheelRotation}
+                                                spinDurationMs={wheelSpinDurationMs}
+                                                spinStatus={spinStatus}
+                                                hasDrawn={Boolean(state.draw.seed)}
+                                                isAnimating={isAnimating}
+                                            />
                                         ) : (
                                             <DuckRaceTrack
                                                 members={state.members}
+                                                memberColorMap={memberColorMap}
                                                 duckProgress={duckProgress}
+                                                duckBob={duckBob}
                                                 finishedRanks={finishedRanks}
+                                                revealedOrder={revealedOrder}
+                                                isAnimating={isAnimating}
+                                                hasDrawn={Boolean(state.draw.seed)}
                                             />
                                         )}
                                     </div>
@@ -2188,9 +2473,11 @@ export default function App() {
                                                         onChange={(e) => setPreviewMemberId(e.target.value)}
                                                         className="px-2.5 py-2 rounded-xl border border-slate-300 bg-slate-50 text-xs font-medium text-slate-800 cursor-pointer"
                                                     >
-                                                        {orderedMembers.map((m) => (
+                                                        {(state.draw.seed && !isAnimating ? orderedMembers : state.members).map((m) => (
                                                             <option key={m.id} value={m.id}>
-                                                                As: {m.name} (#{m.slot})
+                                                                {state.draw.seed && !isAnimating
+                                                                    ? `As: ${m.name} (#${m.slot})`
+                                                                    : `As: ${m.name}`}
                                                             </option>
                                                         ))}
                                                     </select>
@@ -2261,7 +2548,7 @@ export default function App() {
 
                                 <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-3">
                                     <h3 className="text-sm font-bold text-slate-900">Payout Order</h3>
-                                    {orderedMembers.length === 0 ? (
+                                    {state.members.length === 0 ? (
                                         <div className="py-4 text-center space-y-2">
                                             <p className="text-xs text-slate-500">No members added yet.</p>
                                             <button
@@ -2271,6 +2558,68 @@ export default function App() {
                                             >
                                                 Go to Draw &amp; Setup
                                             </button>
+                                        </div>
+                                    ) : !state.draw.seed && !isAnimating ? (
+                                        <div className="space-y-2">
+                                            {state.members.map((m, idx) => (
+                                                <div
+                                                    key={`pending-${m.id}`}
+                                                    className="flex items-center justify-between px-3 py-2 rounded-xl bg-slate-50 border border-slate-100 text-xs"
+                                                >
+                                                    <div className="flex items-center gap-2 min-w-0">
+                                                        <span className="w-5 h-5 rounded-full bg-slate-200 text-slate-600 font-bold flex items-center justify-center tabular-nums shrink-0">
+                                                            {idx + 1}
+                                                        </span>
+                                                        <span className="text-slate-400 italic truncate">Pending draw</span>
+                                                    </div>
+                                                    <span className="text-slate-500 tabular-nums shrink-0">
+                                                        {getRoundDate(state.startDate, state.schedule, idx)}
+                                                    </span>
+                                                </div>
+                                            ))}
+                                        </div>
+                                    ) : isAnimating ? (
+                                        <div className="space-y-2">
+                                            {state.members.map((m, idx) => {
+                                                const revealedId = revealedOrder[idx];
+                                                const revealedMember = revealedId
+                                                    ? state.members.find((item) => item.id === revealedId)
+                                                    : null;
+                                                return (
+                                                    <div
+                                                        key={`slot-${idx + 1}-${revealedId || 'hidden'}`}
+                                                        className={`flex items-center justify-between px-3 py-2 rounded-xl border text-xs ${
+                                                            revealedMember
+                                                                ? 'bg-emerald-50/70 border-emerald-200'
+                                                                : 'bg-slate-50 border-slate-100'
+                                                        }`}
+                                                    >
+                                                        <div className="flex items-center gap-2 min-w-0">
+                                                            <span
+                                                                className={`w-5 h-5 rounded-full font-bold flex items-center justify-center tabular-nums shrink-0 ${
+                                                                    revealedMember
+                                                                        ? 'bg-emerald-600 text-white'
+                                                                        : 'bg-slate-200 text-slate-600'
+                                                                }`}
+                                                            >
+                                                                {idx + 1}
+                                                            </span>
+                                                            {revealedMember ? (
+                                                                <span className="font-semibold text-slate-900 truncate">
+                                                                    {revealedMember.name}
+                                                                </span>
+                                                            ) : (
+                                                                <span className="text-slate-400 italic truncate">
+                                                                    Hidden until drawn
+                                                                </span>
+                                                            )}
+                                                        </div>
+                                                        <span className="text-slate-500 tabular-nums shrink-0">
+                                                            {getRoundDate(state.startDate, state.schedule, idx)}
+                                                        </span>
+                                                    </div>
+                                                );
+                                            })}
                                         </div>
                                     ) : (
                                         <div className="space-y-2">

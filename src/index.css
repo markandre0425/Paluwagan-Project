@@ -29,3 +29,8 @@
     display: none !important;
   }
 }
+
+.finish-checkered {
+  background-image: repeating-conic-gradient(#0f172a 0% 25%, #ffffff 0% 50%);
+  background-size: 12px 12px;
+}
