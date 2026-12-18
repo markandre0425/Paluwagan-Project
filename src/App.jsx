@@ -18,7 +18,7 @@ import {
     Plus,
     Trash2,
     Settings,
-    Sparkles,
+    SlidersHorizontal,
     ArrowRight,
     X,
     QrCode,
@@ -298,19 +298,11 @@ function StatusBadge({ status }) {
         Late: 'bg-amber-100 text-amber-900 border-amber-300',
         Delinquent: 'bg-rose-50 text-rose-700 border-rose-200',
     };
-    const dot = {
-        Paid: 'bg-emerald-500',
-        'For Verification': 'bg-amber-500',
-        Unpaid: 'bg-slate-400',
-        Late: 'bg-amber-600',
-        Delinquent: 'bg-rose-500',
-    };
     return (
         <span
-            className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-medium border whitespace-nowrap ${styles[status] || styles.Unpaid
+            className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium border whitespace-nowrap ${styles[status] || styles.Unpaid
                 }`}
         >
-            <span className={`w-1.5 h-1.5 rounded-full ${dot[status] || dot.Unpaid}`} />
             {status}
         </span>
     );
@@ -318,27 +310,76 @@ function StatusBadge({ status }) {
 
 // --- MODAL ---
 function Modal({ open, onClose, title, children, maxWidth = 'max-w-lg' }) {
+    const panelRef = useRef(null);
+    const previousFocusRef = useRef(null);
+
     useEffect(() => {
         if (!open) return;
+        previousFocusRef.current = document.activeElement;
+        const panel = panelRef.current;
+        const getFocusable = () => {
+            if (!panel) return [];
+            return Array.from(
+                panel.querySelectorAll(
+                    'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+                )
+            );
+        };
+        const focusable = getFocusable();
+        if (focusable.length > 0) {
+            focusable[0].focus();
+        } else {
+            panel?.focus();
+        }
+
         const handleKey = (e) => {
-            if (e.key === 'Escape') onClose();
+            if (e.key === 'Escape') {
+                e.preventDefault();
+                onClose();
+                return;
+            }
+            if (e.key === 'Tab') {
+                const items = getFocusable();
+                if (items.length === 0) return;
+                const first = items[0];
+                const last = items[items.length - 1];
+                if (e.shiftKey && document.activeElement === first) {
+                    e.preventDefault();
+                    last.focus();
+                } else if (!e.shiftKey && document.activeElement === last) {
+                    e.preventDefault();
+                    first.focus();
+                }
+            }
         };
         window.addEventListener('keydown', handleKey);
-        return () => window.removeEventListener('keydown', handleKey);
+        return () => {
+            window.removeEventListener('keydown', handleKey);
+            if (previousFocusRef.current && typeof previousFocusRef.current.focus === 'function') {
+                previousFocusRef.current.focus();
+            }
+        };
     }, [open, onClose]);
 
     if (!open) return null;
     return (
         <div
-            className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-sm"
+            className="fixed inset-0 z-50 flex items-center justify-center p-4"
             role="dialog"
             aria-modal="true"
             aria-label={title}
-            onClick={onClose}
         >
+            <button
+                type="button"
+                tabIndex={-1}
+                aria-label="Close modal backdrop"
+                onClick={onClose}
+                className="fixed inset-0 bg-slate-900/50 backdrop-blur-sm cursor-default"
+            />
             <div
-                className={`w-full ${maxWidth} bg-white rounded-2xl shadow-xl border border-slate-200 overflow-hidden max-h-[90vh] flex flex-col`}
-                onClick={(e) => e.stopPropagation()}
+                ref={panelRef}
+                tabIndex={-1}
+                className={`relative z-10 w-full ${maxWidth} bg-white rounded-2xl shadow-xl border border-slate-200 overflow-hidden max-h-[90vh] flex flex-col focus-visible:ring-2 focus-visible:ring-emerald-500/50`}
             >
                 <div className="flex items-center justify-between px-5 py-4 border-b border-slate-100">
                     <h3 className="text-base font-semibold text-slate-900">{title}</h3>
@@ -346,7 +387,7 @@ function Modal({ open, onClose, title, children, maxWidth = 'max-w-lg' }) {
                         type="button"
                         onClick={onClose}
                         aria-label="Close modal"
-                        className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 focus:outline-none focus:ring-2 focus:ring-emerald-500/40 cursor-pointer"
+                        className="p-1.5 rounded-lg text-slate-500 hover:text-slate-800 hover:bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/50 cursor-pointer"
                     >
                         <X className="w-5 h-5" />
                     </button>
@@ -600,24 +641,30 @@ function DuckRaceTrack({ members, duckProgress, finishedRanks }) {
                                 className="absolute right-2 top-0 bottom-0 w-1.5 bg-slate-900/20"
                                 aria-hidden="true"
                             />
-                            {/* Progress Fill */}
+                            {/* Progress Fill (GPU-composited scaleX) */}
                             <div
-                                className="absolute left-0 top-0 bottom-0 opacity-20 rounded-full"
+                                className="absolute inset-0 opacity-20 rounded-full origin-left"
                                 style={{
-                                    width: `${pct}%`,
+                                    transform: `scaleX(${pct / 100})`,
                                     backgroundColor: LANE_COLORS[idx % LANE_COLORS.length],
                                 }}
                             />
-                            {/* Duck Badge */}
-                            <div
-                                className="absolute top-1/2 -translate-y-1/2 flex items-center justify-center w-8 h-8 rounded-full shadow-sm border-2 border-white text-sm select-none"
-                                style={{
-                                    left: `calc(${pct * 0.88}% + 2px)`,
-                                    backgroundColor: LANE_COLORS[idx % LANE_COLORS.length],
-                                }}
-                                aria-label={`${m.name} duck at ${Math.round(pct)}%`}
-                            >
-                                <span role="img" aria-hidden="true">🦆</span>
+                            {/* Duck Badge (GPU-composited translateX) */}
+                            <div className="absolute inset-y-0 left-1 right-10 pointer-events-none">
+                                <div
+                                    className="h-full w-full flex items-center"
+                                    style={{ transform: `translateX(${pct}%)` }}
+                                >
+                                    <div
+                                        className="flex items-center justify-center w-8 h-8 rounded-full shadow-sm border-2 border-white text-sm select-none"
+                                        style={{
+                                            backgroundColor: LANE_COLORS[idx % LANE_COLORS.length],
+                                        }}
+                                        aria-label={`${m.name} duck at ${Math.round(pct)}%`}
+                                    >
+                                        <span role="img" aria-hidden="true">🦆</span>
+                                    </div>
+                                </div>
                             </div>
                         </div>
                     </div>
@@ -633,6 +680,9 @@ export default function App() {
     const [cloudMeta, setCloudMeta] = useState(getCloudMeta);
     const [cloudStatus, setCloudStatus] = useState(() => (getCloudMeta()?.groupId ? 'synced' : 'local')); // 'local' | 'syncing' | 'synced' | 'error'
     const [urlGroupId] = useState(() => getGroupIdFromUrl());
+    const [isInitialCloudLoading, setIsInitialCloudLoading] = useState(() => Boolean(getGroupIdFromUrl()));
+    const [cloudLoadError, setCloudLoadError] = useState('');
+    const [confirmReset, setConfirmReset] = useState(false);
     const [urlMemberId] = useState(() => getMemberIdFromUrl());
     const [urlMemberToken] = useState(() => getMemberTokenFromUrl());
     const isParticipantMode = Boolean(
@@ -827,9 +877,15 @@ export default function App() {
                     draw: { ...prev.draw, ...(remote.draw || {}) },
                     liveRoom: { ...prev.liveRoom, ...(remote.liveRoom || {}) },
                 }));
+                setCloudLoadError('');
                 setCloudStatus('synced');
-            } catch {
-                setCloudStatus('local');
+            } catch (err) {
+                setCloudStatus('error');
+                setCloudLoadError(
+                    err?.message || 'Could not load this group from cloud. Check your connection or link.'
+                );
+            } finally {
+                setIsInitialCloudLoading(false);
             }
         },
         [cloudMeta, urlMemberId, urlMemberToken, recordSyncedMedia]
@@ -963,6 +1019,41 @@ export default function App() {
             uploadInFlightRef.current = false;
         }
     }, [cloudMeta?.groupId, state, recordSyncedMedia, showToast]);
+
+    const handleRetrySync = useCallback(async () => {
+        if (!cloudMeta?.groupId || !cloudMeta?.organizerToken) {
+            await handleUploadToCloud({ silent: false });
+            return;
+        }
+        if (syncInFlightRef.current) return;
+        syncInFlightRef.current = true;
+        setCloudStatus('syncing');
+        try {
+            const snapshot = stateRef.current;
+            const compactPayload = buildCompactSyncPayload(
+                snapshot,
+                syncedReceiptsRef.current,
+                syncedQrUrlRef.current
+            );
+            const res = await syncCloudGroup(
+                cloudMeta.groupId,
+                cloudMeta.organizerToken,
+                compactPayload,
+                lastSyncedUpdatedAtRef.current
+            );
+            lastSyncedUpdatedAtRef.current = res.updatedAt || lastSyncedUpdatedAtRef.current;
+            recordSyncedMedia(snapshot);
+            dirtyRef.current = false;
+            setCloudLoadError('');
+            setCloudStatus('synced');
+            showToast('Synced to cloud');
+        } catch {
+            setCloudStatus('error');
+            showToast('Still unable to sync to cloud. Changes stay saved locally.', 'warn');
+        } finally {
+            syncInFlightRef.current = false;
+        }
+    }, [cloudMeta, handleUploadToCloud, recordSyncedMedia, showToast]);
 
     // Auto-upload to cloud once organizer adds a group name + at least 2 members (single-flight + 15s failure cooldown)
     useEffect(() => {
@@ -1650,6 +1741,8 @@ export default function App() {
         setDuckProgress({});
         setFinishedRanks({});
         setIsAnimating(false);
+        setConfirmReset(false);
+        setCloudLoadError('');
         setShowSettingsModal(false);
         try {
             localStorage.removeItem(STORAGE_KEY);
@@ -1662,7 +1755,7 @@ export default function App() {
     const displayGroupName = state.groupName.trim() || 'Untitled Paluwagan';
 
     const buildInviteText = () =>
-        `🎲 LIVE BUNUTAN INVITE — ${displayGroupName}\n\nSabay-sabay po tayong manood ng live ${drawMode === 'wheel' ? 'Spinning Wheel' : 'Duck Race'
+        `LIVE BUNUTAN INVITE — ${displayGroupName}\n\nSabay-sabay po tayong manood ng live ${drawMode === 'wheel' ? 'Spinning Wheel' : 'Duck Race'
         } draw!\n• Pot: ${formatPHP(poolPerRound)} (${state.members.length} slots)${state.draw.seed ? `\n• Seed Hash: #${getShortHash(state.draw.seed)}` : ''}\n\nJoin Live Draw Room (no app needed):\n${joinLink}`;
 
     const buildTaglishReminder = (round, member) => {
@@ -1681,19 +1774,20 @@ export default function App() {
 
     const previewMember = orderedMembers.find((m) => m.id === previewMemberId) || orderedMembers[0] || null;
 
+    const navTabs = isParticipantMode
+        ? [
+            { id: 'member', label: 'My Slot & Payments', short: 'My Slot', icon: Users },
+            { id: 'live', label: 'Live Draw Room', short: 'Live Draw', icon: Radio },
+        ]
+        : [
+            { id: 'live', label: 'Live Draw Room', short: 'Live', icon: Radio },
+            { id: 'draw', label: 'Draw & Setup', short: 'Setup', icon: SlidersHorizontal },
+            { id: 'ledger', label: 'Organizer Ledger', short: 'Ledger', icon: FileText },
+            { id: 'member', label: 'Member Link', short: 'Member', icon: Users },
+        ];
+
     return (
         <div className="min-h-screen bg-slate-50 text-slate-900 font-sans antialiased flex flex-col">
-            <style>{`
-        @media (prefers-reduced-motion: reduce) {
-          *, *::before, *::after {
-            animation-duration: 0.01ms !important;
-            transition-duration: 0.01ms !important;
-          }
-        }
-        @media print {
-          .no-print { display: none !important; }
-        }
-      `}</style>
 
             {/* Header */}
             <header className="sticky top-0 z-40 bg-white/95 backdrop-blur-sm border-b border-slate-200 no-print">
@@ -1741,26 +1835,27 @@ export default function App() {
                             aria-label="Main navigation"
                             className="flex items-center p-1 bg-slate-100 rounded-xl border border-slate-200/70 w-full sm:w-auto overflow-x-auto"
                         >
-                            {(isParticipantMode
-                                ? [
-                                    { id: 'member', label: 'My Slot & Payments', short: 'My Slot', icon: Users },
-                                    { id: 'live', label: 'Live Draw Room', short: 'Live Draw', icon: Radio },
-                                ]
-                                : [
-                                    { id: 'live', label: 'Live Draw Room', short: 'Live', icon: Radio },
-                                    { id: 'draw', label: 'Draw & Setup', short: 'Setup', icon: Sparkles },
-                                    { id: 'ledger', label: 'Organizer Ledger', short: 'Ledger', icon: FileText },
-                                    { id: 'member', label: 'Member Link', short: 'Member', icon: Users },
-                                ]
-                            ).map((tab) => {
+                            {navTabs.map((tab, idx) => {
                                 const Icon = tab.icon;
                                 const active = activeTab === tab.id;
                                 return (
                                     <button
                                         key={tab.id}
                                         type="button"
+                                        aria-current={active ? 'page' : undefined}
                                         onClick={() => setActiveTab(tab.id)}
-                                        className={`flex-1 sm:flex-initial inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg text-xs sm:text-sm font-medium whitespace-nowrap transition-all focus:outline-none focus:ring-2 focus:ring-emerald-500/40 cursor-pointer ${active
+                                        onKeyDown={(e) => {
+                                            if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
+                                                e.preventDefault();
+                                                const nextIdx =
+                                                    e.key === 'ArrowRight'
+                                                        ? (idx + 1) % navTabs.length
+                                                        : (idx - 1 + navTabs.length) % navTabs.length;
+                                                setActiveTab(navTabs[nextIdx].id);
+                                                e.currentTarget.parentElement?.children[nextIdx]?.focus();
+                                            }
+                                        }}
+                                        className={`flex-1 sm:flex-initial inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg text-xs sm:text-sm font-medium whitespace-nowrap transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/50 cursor-pointer ${active
                                             ? 'bg-white text-slate-900 shadow-sm ring-1 ring-slate-200/80'
                                             : 'text-slate-600 hover:text-slate-900'
                                             }`}
@@ -1812,6 +1907,57 @@ export default function App() {
             </header>
 
             <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8">
+                {isInitialCloudLoading && (
+                    <div
+                        role="status"
+                        aria-live="polite"
+                        className="mb-5 px-4 py-3 rounded-xl bg-white border border-slate-200 shadow-sm flex items-center gap-2.5 text-sm text-slate-700"
+                    >
+                        <RefreshCw className="w-4 h-4 text-emerald-600" aria-hidden="true" />
+                        Loading group ledger from cloud...
+                    </div>
+                )}
+
+                {!isInitialCloudLoading && cloudLoadError && (
+                    <div
+                        role="alert"
+                        className="mb-5 px-4 py-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-950 flex flex-wrap items-center justify-between gap-3 text-sm"
+                    >
+                        <div className="flex items-center gap-2">
+                            <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" aria-hidden="true" />
+                            <span>{cloudLoadError}</span>
+                        </div>
+                        {activeGroupId && (
+                            <button
+                                type="button"
+                                onClick={() => refreshFromCloud(activeGroupId)}
+                                className="px-3 py-1.5 rounded-lg bg-amber-900 text-white text-xs font-semibold hover:bg-amber-800 cursor-pointer shrink-0"
+                            >
+                                Retry
+                            </button>
+                        )}
+                    </div>
+                )}
+
+                {!isInitialCloudLoading && !cloudLoadError && !isParticipantMode && cloudStatus === 'error' && (
+                    <div
+                        role="alert"
+                        className="mb-5 px-4 py-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-950 flex flex-wrap items-center justify-between gap-3 text-sm"
+                    >
+                        <div className="flex items-center gap-2">
+                            <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" aria-hidden="true" />
+                            <span>Changes are saved locally, but cloud sync failed.</span>
+                        </div>
+                        <button
+                            type="button"
+                            onClick={handleRetrySync}
+                            className="px-3 py-1.5 rounded-lg bg-amber-900 text-white text-xs font-semibold hover:bg-amber-800 cursor-pointer shrink-0"
+                        >
+                            Retry Sync
+                        </button>
+                    </div>
+                )}
+
                 {/* ================= TAB 1: LIVE DRAW ROOM ================= */}
                 {activeTab === 'live' && (
                     <div className="space-y-6">
@@ -1827,7 +1973,7 @@ export default function App() {
                                         }`}
                                 >
                                     {state.liveRoom.status === 'Live Now' && (
-                                        <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
+                                        <Radio className="w-3.5 h-3.5 text-emerald-600" aria-hidden="true" />
                                     )}
                                     {state.liveRoom.status}
                                 </span>
@@ -1865,7 +2011,7 @@ export default function App() {
                                             key={r.id}
                                             type="button"
                                             onClick={() => setRoomRole(r.id)}
-                                            className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${roomRole === r.id ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600'
+                                            className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${roomRole === r.id ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600'
                                                 }`}
                                         >
                                             {r.label}
@@ -1881,7 +2027,7 @@ export default function App() {
                                 {/* Countdown & Host Launch Banner */}
                                 <div className="bg-slate-900 text-white rounded-2xl p-5 sm:p-6 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                                     <div>
-                                        <div className="text-xs text-slate-400 uppercase tracking-wider font-semibold">
+                                        <div className="text-xs text-slate-300 font-medium">
                                             {roomRole === 'viewer' && state.liveRoom.status === 'Scheduled'
                                                 ? 'Waiting for host to start the draw...'
                                                 : 'Scheduled Draw Countdown'}
@@ -1961,7 +2107,7 @@ export default function App() {
                                                         key={m.id}
                                                         type="button"
                                                         onClick={() => setDrawMode(m.id)}
-                                                        className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${drawMode === m.id ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600'
+                                                        className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${drawMode === m.id ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600'
                                                             }`}
                                                     >
                                                         {m.label}
@@ -2069,9 +2215,9 @@ export default function App() {
                                     </div>
                                     <div className="w-full h-2 rounded-full bg-slate-100 overflow-hidden">
                                         <div
-                                            className="h-full bg-emerald-500 transition-all"
+                                            className="h-full w-full bg-emerald-500 origin-left transition-transform duration-300"
                                             style={{
-                                                width: `${orderedMembers.length ? (confirmedCount / orderedMembers.length) * 100 : 0}%`,
+                                                transform: `scaleX(${orderedMembers.length ? confirmedCount / orderedMembers.length : 0})`,
                                             }}
                                         />
                                     </div>
@@ -2084,7 +2230,7 @@ export default function App() {
                                     <h3 className="text-sm font-bold text-slate-900">Shareable Join Link</h3>
                                     <div className="rounded-xl border border-slate-200 overflow-hidden bg-slate-50">
                                         <div className="bg-emerald-600 text-white px-4 py-3">
-                                            <div className="text-[10px] uppercase tracking-wider opacity-85 font-semibold">
+                                            <div className="text-xs text-emerald-100 font-medium">
                                                 Paluwagan • Live Room
                                             </div>
                                             <div className="text-sm font-bold mt-0.5 truncate">{displayGroupName}</div>
@@ -2172,7 +2318,7 @@ export default function App() {
                                         placeholder="e.g., Family / Barkada Cycle #1"
                                         value={state.groupName}
                                         onChange={(e) => setState({ ...state, groupName: e.target.value })}
-                                        className="mt-1 w-full px-3 py-2 rounded-xl border border-slate-300 text-sm placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-500/30"
+                                        className="mt-1 w-full px-3 py-2 rounded-xl border border-slate-300 text-base sm:text-sm placeholder:text-slate-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/50"
                                     />
                                 </label>
 
@@ -2185,7 +2331,7 @@ export default function App() {
                                             placeholder="1000"
                                             value={state.contribution || ''}
                                             onChange={(e) => setState({ ...state, contribution: Number(e.target.value) || 0 })}
-                                            className="mt-1 w-full px-3 py-2 rounded-xl border border-slate-300 text-sm tabular-nums placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-500/30"
+                                            className="mt-1 w-full px-3 py-2 rounded-xl border border-slate-300 text-base sm:text-sm tabular-nums placeholder:text-slate-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/50"
                                         />
                                     </label>
                                     <label className="block">
@@ -2194,7 +2340,7 @@ export default function App() {
                                             type="date"
                                             value={state.startDate}
                                             onChange={(e) => setState({ ...state, startDate: e.target.value })}
-                                            className="mt-1 w-full px-3 py-2 rounded-xl border border-slate-300 text-sm tabular-nums focus:outline-none focus:ring-2 focus:ring-emerald-500/30"
+                                            className="mt-1 w-full px-3 py-2 rounded-xl border border-slate-300 text-base sm:text-sm tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/50"
                                         />
                                     </label>
                                     <label className="block col-span-2">
@@ -2202,7 +2348,7 @@ export default function App() {
                                         <select
                                             value={state.schedule}
                                             onChange={(e) => setState({ ...state, schedule: e.target.value })}
-                                            className="mt-1 w-full px-3 py-2 rounded-xl border border-slate-300 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500/30"
+                                            className="mt-1 w-full px-3 py-2 rounded-xl border border-slate-300 text-base sm:text-sm bg-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/50"
                                         >
                                             <option value="Daily">Daily</option>
                                             <option value="Weekly">Weekly</option>
@@ -2226,11 +2372,12 @@ export default function App() {
                                         <div className="flex gap-2">
                                             <input
                                                 type="text"
+                                                aria-label="Member name"
                                                 placeholder="Add member name..."
                                                 value={newMemberName}
                                                 onChange={(e) => setNewMemberName(e.target.value)}
                                                 onKeyDown={(e) => e.key === 'Enter' && handleAddMember()}
-                                                className="flex-1 px-3 py-2 rounded-xl border border-slate-300 text-sm placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-500/30"
+                                                className="flex-1 px-3 py-2 rounded-xl border border-slate-300 text-base sm:text-sm placeholder:text-slate-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/50"
                                             />
                                             <button
                                                 type="button"
@@ -2493,24 +2640,24 @@ export default function App() {
                         {/* 4 KPI Cards */}
                         <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
                             <div className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 shadow-sm">
-                                <div className="text-xs font-medium uppercase tracking-wider text-slate-500">Total Pot</div>
+                                <div className="text-xs font-medium text-slate-500">Total Pot</div>
                                 <div className="mt-1.5 text-2xl font-bold text-slate-900 tabular-nums">{formatPHP(poolPerRound)}</div>
                                 <div className="mt-1 text-xs text-slate-500">Round {selectedRound} target</div>
                             </div>
                             <div className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 shadow-sm">
-                                <div className="text-xs font-medium uppercase tracking-wider text-emerald-700">Collected</div>
+                                <div className="text-xs font-medium text-emerald-700">Collected</div>
                                 <div className="mt-1.5 text-2xl font-bold text-emerald-700 tabular-nums">
                                     {formatPHP(roundKpis.collected)}
                                 </div>
                                 <div className="mt-1 text-xs text-slate-500">Verified payments</div>
                             </div>
                             <div className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 shadow-sm">
-                                <div className="text-xs font-medium uppercase tracking-wider text-amber-700">Pending Verification</div>
+                                <div className="text-xs font-medium text-amber-700">Pending Verification</div>
                                 <div className="mt-1.5 text-2xl font-bold text-amber-700 tabular-nums">{roundKpis.pendingCount}</div>
                                 <div className="mt-1 text-xs text-slate-500">Awaiting review</div>
                             </div>
                             <div className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 shadow-sm">
-                                <div className="text-xs font-medium uppercase tracking-wider text-rose-700">Overdue / Late</div>
+                                <div className="text-xs font-medium text-rose-700">Overdue / Late</div>
                                 <div className="mt-1.5 text-2xl font-bold text-rose-700 tabular-nums">
                                     {formatPHP(roundKpis.overdueAmount)}
                                 </div>
@@ -2527,7 +2674,7 @@ export default function App() {
                                             key={r}
                                             type="button"
                                             onClick={() => setSelectedRound(r)}
-                                            className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${selectedRound === r ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600 hover:text-slate-900'
+                                            className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${selectedRound === r ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600 hover:text-slate-900'
                                                 }`}
                                         >
                                             Round {r}
@@ -2542,7 +2689,7 @@ export default function App() {
                             <div className="overflow-x-auto">
                                 <table className="w-full text-left border-collapse">
                                     <thead>
-                                        <tr className="bg-slate-50 border-b border-slate-200 text-xs font-semibold text-slate-500 uppercase tracking-wider">
+                                        <tr className="bg-slate-50 border-b border-slate-200 text-xs font-semibold text-slate-600">
                                             <th className="py-3 px-4">Slot & Member</th>
                                             <th className="py-3 px-4">Payout Status</th>
                                             <th className="py-3 px-4 text-right">Due + Fee</th>
@@ -2725,7 +2872,7 @@ export default function App() {
                             {isParticipantMode && (
                                 <div className="bg-emerald-50 border border-emerald-200 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                                     <div>
-                                        <div className="text-xs font-bold uppercase tracking-wider text-emerald-700">
+                                        <div className="text-xs font-semibold text-emerald-700">
                                             Verified Paluwagan Participant
                                         </div>
                                         <div className="text-sm font-semibold text-slate-900 mt-0.5">
@@ -2832,7 +2979,7 @@ export default function App() {
 
                                 {/* Live Rotation Calendar */}
                                 <div className="p-5 space-y-3">
-                                    <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500 flex items-center gap-1.5">
+                                    <h3 className="text-xs font-semibold text-slate-600 flex items-center gap-1.5">
                                         <Calendar className="w-3.5 h-3.5" />
                                         Live Rotation Calendar
                                     </h3>
@@ -2930,7 +3077,7 @@ export default function App() {
                                                 placeholder="e.g., 9012 4481 3392"
                                                 value={payRef}
                                                 onChange={(e) => setPayRef(e.target.value)}
-                                                className="mt-1 w-full px-3 py-2 rounded-xl border border-slate-300 text-sm tabular-nums placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-500/30"
+                                                className="mt-1 w-full px-3 py-2 rounded-xl border border-slate-300 text-base sm:text-sm tabular-nums placeholder:text-slate-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/50"
                                             />
                                         </label>
                                     </div>
@@ -3039,10 +3186,11 @@ export default function App() {
                     <input
                         type="text"
                         required
+                        aria-label="Reason for waiving late fee"
                         placeholder="Reason (e.g., Medical emergency, payroll delay)"
                         value={waiveReason}
                         onChange={(e) => setWaiveReason(e.target.value)}
-                        className="w-full px-3 py-2.5 rounded-xl border border-slate-300 text-sm placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-500/30"
+                        className="w-full px-3 py-2.5 rounded-xl border border-slate-300 text-base sm:text-sm placeholder:text-slate-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/50"
                     />
                     <div className="flex justify-end gap-2">
                         <button
@@ -3186,7 +3334,14 @@ export default function App() {
             </Modal>
 
             {/* Group Settings Modal */}
-            <Modal open={showSettingsModal} onClose={() => setShowSettingsModal(false)} title="Group Settings">
+            <Modal
+                open={showSettingsModal}
+                onClose={() => {
+                    setShowSettingsModal(false);
+                    setConfirmReset(false);
+                }}
+                title="Group Settings"
+            >
                 <div className="space-y-4 text-sm">
                     <label className="block">
                         <span className="text-xs font-medium text-slate-600">Organizer Name</span>
@@ -3301,12 +3456,13 @@ export default function App() {
                                 <form onSubmit={handleSaveRecoveryPin} className="flex gap-2">
                                     <input
                                         type="password"
+                                        aria-label="Organizer recovery PIN or passphrase"
                                         minLength={6}
                                         maxLength={64}
                                         placeholder="6+ char PIN or passphrase"
                                         value={recoveryPinInput}
                                         onChange={(e) => setRecoveryPinInput(e.target.value)}
-                                        className="flex-1 px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-xs placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-500/30"
+                                        className="flex-1 px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-base sm:text-xs placeholder:text-slate-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/50"
                                     />
                                     <button
                                         type="submit"
@@ -3341,17 +3497,19 @@ export default function App() {
                                 <div className="grid grid-cols-2 gap-2">
                                     <input
                                         type="text"
+                                        aria-label="Group ID"
                                         placeholder="Group ID"
                                         value={unlockGroupIdInput}
                                         onChange={(e) => setUnlockGroupIdInput(e.target.value)}
-                                        className="px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-xs placeholder:text-slate-400"
+                                        className="px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-base sm:text-xs placeholder:text-slate-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/50"
                                     />
                                     <input
                                         type="password"
+                                        aria-label="Recovery PIN"
                                         placeholder="Recovery PIN"
                                         value={unlockPinInput}
                                         onChange={(e) => setUnlockPinInput(e.target.value)}
-                                        className="px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-xs placeholder:text-slate-400"
+                                        className="px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-base sm:text-xs placeholder:text-slate-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/50"
                                     />
                                 </div>
                                 {unlockError && <p className="text-[11px] text-rose-600 font-medium">{unlockError}</p>}
@@ -3365,18 +3523,40 @@ export default function App() {
                             </form>
                         )}
                     </div>
-                    <div className="pt-3 border-t border-slate-100 flex items-center justify-between">
+                    <div className="pt-3 border-t border-slate-100 flex items-center justify-between gap-2">
+                        {confirmReset ? (
+                            <div className="flex items-center gap-2">
+                                <button
+                                    type="button"
+                                    onClick={handleResetData}
+                                    className="px-3 py-1.5 rounded-lg bg-rose-600 text-white text-xs font-semibold hover:bg-rose-700 cursor-pointer"
+                                >
+                                    Confirm Clear All
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={() => setConfirmReset(false)}
+                                    className="px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs font-medium text-slate-600 hover:bg-slate-50 cursor-pointer"
+                                >
+                                    Cancel
+                                </button>
+                            </div>
+                        ) : (
+                            <button
+                                type="button"
+                                onClick={() => setConfirmReset(true)}
+                                className="inline-flex items-center gap-1.5 text-xs font-semibold text-rose-600 hover:underline cursor-pointer"
+                            >
+                                <RotateCcw className="w-3.5 h-3.5" />
+                                Clear All Data
+                            </button>
+                        )}
                         <button
                             type="button"
-                            onClick={handleResetData}
-                            className="inline-flex items-center gap-1.5 text-xs font-semibold text-rose-600 hover:underline cursor-pointer"
-                        >
-                            <RotateCcw className="w-3.5 h-3.5" />
-                            Clear All Data
-                        </button>
-                        <button
-                            type="button"
-                            onClick={() => setShowSettingsModal(false)}
+                            onClick={() => {
+                                setShowSettingsModal(false);
+                                setConfirmReset(false);
+                            }}
                             className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-700 cursor-pointer"
                         >
                             <RefreshCw className="w-3.5 h-3.5" />
@@ -3414,7 +3594,7 @@ export default function App() {
                                         setUnlockPinInput(e.target.value);
                                         setUnlockError('');
                                     }}
-                                    className="mt-1 w-full px-3 py-2 rounded-xl border border-slate-300 text-sm placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-500/30"
+                                    className="mt-1 w-full px-3 py-2 rounded-xl border border-slate-300 text-base sm:text-sm placeholder:text-slate-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/50"
                                 />
                             </label>
                             {unlockError && <p className="text-xs font-medium text-rose-600">{unlockError}</p>}
